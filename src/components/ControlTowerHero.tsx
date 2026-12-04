@@ -12,7 +12,7 @@ import type {
   ShippingCorridor,
   Theme,
 } from '../types/logistics';
-import { GlobalCorridorMap, type MapLaneFilter } from './GlobalCorridorMap';
+import type { MapLaneFilter } from './GlobalCorridorMap';
 import {
   ActivityIcon,
   AlertTriangleIcon,
@@ -27,6 +27,9 @@ import {
 } from './Icons';
 
 const MaritimePort3DStage = lazy(() => import('./MaritimePort3DStage'));
+const GlobalCorridorMap = lazy(() =>
+  import('./GlobalCorridorMap').then((m) => ({ default: m.GlobalCorridorMap })),
+);
 
 interface ControlTowerHeroProps {
   t: I18nDict;
@@ -346,18 +349,28 @@ export function ControlTowerHero({
             </div>
 
             {/* Interactive SVG World Map */}
-            <GlobalCorridorMap
-              t={t}
-              lang={lang}
-              mapState={mapState}
-              laneFilter={laneFilter}
-              selectedCorridorId={selectedCorridorId}
-              selectedPortCode={selectedPortCode}
-              paused={paused}
-              onSelectPort={handleSelectPort}
-              onSelectLane={handleSelectLane}
-              onToggleDisruption={onToggleDisruption}
-            />
+            <Suspense
+              fallback={
+                <div className="flex h-[320px] items-center justify-center bg-[var(--bg-map)]">
+                  <span className="font-mono-tech text-xs font-semibold tracking-widest text-[var(--text-muted)]">
+                    Loading Global Corridor Map...
+                  </span>
+                </div>
+              }
+            >
+              <GlobalCorridorMap
+                t={t}
+                lang={lang}
+                mapState={mapState}
+                laneFilter={laneFilter}
+                selectedCorridorId={selectedCorridorId}
+                selectedPortCode={selectedPortCode}
+                paused={paused}
+                onSelectPort={handleSelectPort}
+                onSelectLane={handleSelectLane}
+                onToggleDisruption={onToggleDisruption}
+              />
+            </Suspense>
 
             {/* Bottom 4-Corridor Selector Bar */}
             <div className="grid grid-cols-2 gap-2 border-t border-[var(--border)] bg-[var(--bg-elevated)] p-2.5 sm:grid-cols-4">

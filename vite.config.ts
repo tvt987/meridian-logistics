@@ -23,6 +23,9 @@ export default defineConfig({
           if (id.includes('node_modules/qrcode')) {
             return 'qrcode';
           }
+          if (id.includes('/src/data/')) {
+            return 'data';
+          }
           if (
             id.includes('/src/engines/') &&
             !id.includes('vietQr') &&

@@ -40,6 +40,13 @@ import {
   type SeaStateMode,
   type VesselStabilityReport,
 } from '../engines/maritimePort3dEngine';
+import {
+  createFpsTelemetryMeter,
+  getReducedMotionScale,
+  shouldRunAnimationLoop,
+  WAVE9_STAGE_CONTROL_EVENT,
+  type Wave9StageControlDetail,
+} from '../engines/wave9Studio';
 import type { Lang, Theme } from '../types/logistics';
 import {
   AlertTriangleIcon,
@@ -773,6 +780,7 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
   const [hoveredSlot, setHoveredSlot] = useState<HoveredSlotInfo | null>(null);
   const [webglReady, setWebglReady] = useState(true);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [isSimPaused, setIsSimPaused] = useState(false);
   const [craneHud, setCraneHud] = useState<CraneHudSnapshot>({
     crane0Phase: 'IDLE',
     crane1Phase: 'IDLE',
@@ -785,6 +793,12 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
   const selectedKindRef = useRef<PortContainerKind>(selectedKind);
   const seaStateRef = useRef<SeaStateMode>(seaState);
   const themeRef = useRef<Theme>(theme);
+  const langRef = useRef<Lang>(lang);
+  const isSimPausedRef = useRef<boolean>(false);
+  const reducedMotionRef = useRef<boolean>(false);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
+  const syncLoopStateRef = useRef<(() => void) | null>(null);
   const seqRef = useRef<number>(120);
   const cranesRef = useRef<[CraneRuntimeState, CraneRuntimeState]>([
     createInitialCraneState(0),
@@ -820,6 +834,15 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
+
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    isSimPausedRef.current = isSimPaused;
+    syncLoopStateRef.current?.();
+  }, [isSimPaused]);
 
   // Clear transient status toast smoothly
   useEffect(() => {
@@ -971,6 +994,20 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
       transitioning: true,
     };
   }, []);
+
+  useEffect(() => {
+    const onStudioControl = (event: Event) => {
+      const detail = (event as CustomEvent<Wave9StageControlDetail>).detail;
+      if (!detail) return;
+      if (detail.action === 'toggle-pause') {
+        setIsSimPaused((prev) => !prev);
+      } else if (detail.action === 'reset-camera') {
+        handleSelectCameraPreset('quay-overview');
+      }
+    };
+    window.addEventListener(WAVE9_STAGE_CONTROL_EVENT, onStudioControl);
+    return () => window.removeEventListener(WAVE9_STAGE_CONTROL_EVENT, onStudioControl);
+  }, [handleSelectCameraPreset]);
 
   /* ============================================================================
    * 60FPS THREE.JS WEBGL ENGINE LIFECYCLE
@@ -1793,7 +1830,7 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
     resizeObserver.observe(containerEl);
 
     /* ------------------------------------------------------------------------
-     * 7. 60FPS ANIMATION & PHYSICS LOOP
+     * 7. 60FPS / 120HZ LIFECYCLE-GATED ANIMATION & PHYSICS LOOP
      * ------------------------------------------------------------------------ */
     let rafId = 0;
     let lastTimeMs = performance.now();
@@ -1802,16 +1839,119 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
     let currentHeelRad = 0;
     let currentTrimRad = 0;
     let currentDraftOffset = 0;
+    let isTabVisible = !document.hidden;
+    let isInViewport = true;
+    const fpsMeter = createFpsTelemetryMeter(500);
+    fpsMeter.reset(lastTimeMs);
+
+    const reducedMotionQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    reducedMotionRef.current = Boolean(reducedMotionQuery?.matches);
+    const onReducedMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    reducedMotionQuery?.addEventListener('change', onReducedMotionChange);
 
     const skyColorTarget = new THREE.Color();
     const waterColorTarget = new THREE.Color();
 
-    const animate = (nowMs: number) => {
+    const updateTelemetryPillPaused = () => {
+      if (fpsTextRef.current) {
+        fpsTextRef.current.textContent = fpsMeter.formatPaused(langRef.current);
+      }
+      if (fpsDotRef.current) {
+        fpsDotRef.current.style.backgroundColor = 'var(--accent-amber)';
+      }
+    };
+
+    const pauseLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      updateTelemetryPillPaused();
+    };
+
+    const resumeLoop = () => {
+      if (
+        rafId !== 0 ||
+        !shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        return;
+      }
+      lastTimeMs = performance.now();
+      fpsMeter.reset(lastTimeMs);
+      if (fpsDotRef.current) {
+        fpsDotRef.current.style.backgroundColor = 'var(--accent-emerald)';
+      }
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTimeMs) / 1000));
+    };
+
+    const syncLoopState = () => {
+      if (
+        shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        resumeLoop();
+      } else {
+        pauseLoop();
+      }
+    };
+    syncLoopStateRef.current = syncLoopState;
+
+    const onVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      syncLoopState();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isInViewport = entry.isIntersecting;
+              syncLoopState();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    intersectionObserver?.observe(containerEl);
+
+    const animate = (nowMs: number) => {
+      if (
+        !shouldRunAnimationLoop({
+          tabVisible: isTabVisible,
+          inViewport: isInViewport,
+          userPaused: isSimPausedRef.current,
+        })
+      ) {
+        rafId = 0;
+        return;
+      }
+      rafId = window.requestAnimationFrame(animate);
+      const dt = Math.min((nowMs - lastTimeMs) / 1000, 0.05);
+      const safeDt = Math.max(0.001, dt);
       lastTimeMs = nowMs;
-      elapsedSec += dt;
+      const motionScale = getReducedMotionScale(reducedMotionRef.current);
+      const simDt = safeDt * motionScale;
+      elapsedSec += simDt;
       frameCounter += 1;
+
+      const fpsSample = fpsMeter.sample(nowMs);
+      if (fpsSample && fpsTextRef.current) {
+        fpsTextRef.current.textContent = fpsSample.label;
+      }
 
       const isStorm = seaStateRef.current === 'storm';
       const isDark = themeRef.current === 'dark';
@@ -1830,16 +1970,17 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
         hemiLight.intensity = isStorm ? 1.05 : 1.38;
         quayMat.map = quayTexDay;
       }
-      (scene.background as THREE.Color).lerp(skyColorTarget, 0.05);
+      const envColorLerp = 1 - Math.exp(-3.2 * safeDt);
+      (scene.background as THREE.Color).lerp(skyColorTarget, envColorLerp);
       (scene.fog as THREE.FogExp2).color.copy(scene.background as THREE.Color);
-      waterMat.color.lerp(waterColorTarget, 0.05);
-      waterRippleTex.offset.x += dt * (isStorm ? 0.08 : 0.025);
-      waterRippleTex.offset.y += dt * (isStorm ? 0.055 : 0.016);
+      waterMat.color.lerp(waterColorTarget, envColorLerp);
+      waterRippleTex.offset.x += simDt * (isStorm ? 0.08 : 0.025);
+      waterRippleTex.offset.y += simDt * (isStorm ? 0.055 : 0.016);
 
       // Smooth damped camera preset tweening
       if (cameraGoalRef.current && cameraGoalRef.current.transitioning) {
         const goal = cameraGoalRef.current;
-        const lerpK = 1 - Math.exp(-5.2 * dt);
+        const lerpK = 1 - Math.exp(-5.2 * safeDt);
         currentSpherical.radius +=
           (goal.sphericalTarget.radius - currentSpherical.radius) * lerpK;
         currentSpherical.phi +=
@@ -1863,7 +2004,7 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
       camera.lookAt(lookTarget);
 
       // Animate harbor water vertices with live swell harmonics
-      const waveAmp = isStorm ? 0.54 : 0.11;
+      const waveAmp = (isStorm ? 0.54 : 0.11) * (reducedMotionRef.current ? 0.25 : 1);
       const waveSpeed = isStorm ? 2.15 : 0.95;
       for (let i = 0; i < waterPosAttr.count; i++) {
         const [wx, wz] = baseWaterXZ[i];
@@ -1887,22 +2028,22 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
       const targetTrimRad = (stab.trimPitchDeg * Math.PI) / 180;
       const targetDraftOffset = Math.max(0, (stab.draftMeters - 10.4) * 0.22);
 
-      const hydroLerp = 1 - Math.exp(-3.6 * dt);
+      const hydroLerp = 1 - Math.exp(-3.6 * safeDt);
       currentHeelRad += (targetHeelRad - currentHeelRad) * hydroLerp;
       currentTrimRad += (targetTrimRad - currentTrimRad) * hydroLerp;
       currentDraftOffset += (targetDraftOffset - currentDraftOffset) * hydroLerp;
 
       // Right-handed rotation: negative Z rotation dips +X Starboard down into water!
-      vesselGroup.rotation.z = -(currentHeelRad + ocean.waveRollRad);
-      vesselGroup.rotation.x = currentTrimRad + ocean.wavePitchRad;
-      vesselGroup.position.y = ocean.heaveY - currentDraftOffset;
+      vesselGroup.rotation.z = -(currentHeelRad + ocean.waveRollRad * motionScale);
+      vesselGroup.rotation.x = currentTrimRad + ocean.wavePitchRad * motionScale;
+      vesselGroup.position.y = ocean.heaveY * motionScale - currentDraftOffset;
 
       // Rotating marine X-band radar scanner on bridge roof
-      radarScanner.rotation.y += dt * 2.5;
+      radarScanner.rotation.y += simDt * 2.5;
 
       // Sync & smoothly animate onboard container positions (including Auto-Trim gliding!)
       syncOnboardMeshes();
-      const boxLerp = 1 - Math.exp(-8.5 * dt);
+      const boxLerp = 1 - Math.exp(-8.5 * safeDt);
       for (const entry of onboardMeshMap.values()) {
         entry.mesh.position.lerp(entry.targetLocal, boxLerp);
       }
@@ -1913,7 +2054,7 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
 
       for (let idx = 0; idx < 2; idx++) {
         const prevState = cranesRef.current[idx];
-        const { nextState, placedContainer } = stepCraneState(prevState, dt);
+        const { nextState, placedContainer } = stepCraneState(prevState, safeDt);
         cranesRef.current[idx] = nextState;
 
         if (
@@ -2014,10 +2155,14 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
       renderer.render(scene, camera);
     };
 
-    rafId = window.requestAnimationFrame(animate);
+    syncLoopState();
 
     return () => {
+      syncLoopStateRef.current = null;
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      intersectionObserver?.disconnect();
+      reducedMotionQuery?.removeEventListener('change', onReducedMotionChange);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -2130,6 +2275,35 @@ export function MaritimePort3DStage({ lang, theme }: MaritimePort3DStageProps) {
               {lang === 'vi' ? 'BIỂN BÃO SUEZ (3.8M)' : 'SUEZ STORM SEA'}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setIsSimPaused((prev) => !prev)}
+            aria-pressed={isSimPaused}
+            data-testid="port-3d-pause-toggle"
+            title={lang === 'vi' ? 'Tạm dừng / Chạy 3D (Space)' : 'Play / Pause 3D (Space)'}
+            className="font-mono-tech inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[10px] font-bold text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+          >
+            <span>{isSimPaused ? (lang === 'vi' ? 'CHẠY' : 'PLAY') : (lang === 'vi' ? 'DỪNG' : 'PAUSE')}</span>
+          </button>
+
+          {/* Throttled 500ms Live FPS / Frame-Time Telemetry Pill (Zero 60Hz React Re-renders) */}
+          <span
+            data-testid="fps-telemetry-pill"
+            aria-label={lang === 'vi' ? 'Thông số khung hình 3D trực tiếp' : 'Live 3D FPS and Frame-Time telemetry'}
+            className="font-mono-tech inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-1 text-[10px] font-bold text-[var(--text)]"
+          >
+            <span
+              ref={fpsDotRef}
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor: isSimPaused
+                  ? 'var(--accent-amber)'
+                  : 'var(--accent-emerald)',
+              }}
+            />
+            <span ref={fpsTextRef}>60 FPS · 16.7ms</span>
+          </span>
         </div>
       </div>
 

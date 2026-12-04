@@ -63,18 +63,27 @@
 
 html {
   scroll-behavior: smooth;
+  overscroll-behavior: contain;
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   background-color: var(--bg);
   color: var(--text);
   overflow-x: clip;
+  --ease-silky: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
   margin: 0;
+  overscroll-behavior: contain;
   background-color: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+  transition: background-color 260ms cubic-bezier(0.22, 1, 0.36, 1), color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+main > section:not(:first-of-type) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
 }
 
 .font-mono-tech {
@@ -93,6 +102,21 @@ body {
   background-color: var(--bg-panel);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-panel);
+  transition: border-color 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @keyframes routeDashFlow {

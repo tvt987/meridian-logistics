@@ -2,8 +2,17 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ControlTowerHero } from './components/ControlTowerHero';
 import { Footer } from './components/Footer';
 import { Navbar } from './components/Navbar';
+import {
+  StudioShortcutLegend,
+  type StudioShortcutItem,
+} from './components/StudioShortcutLegend';
 import { SHIPPING_CORRIDORS } from './data/corridors';
 import { I18N } from './data/i18n';
+import {
+  dispatchWave9StageControl,
+  extractShortcutEventLike,
+  resolveStudioShortcut,
+} from './engines/wave9Studio';
 import {
   CONTAINER_SPECS,
   STUFFING_PRESETS,
@@ -93,10 +102,27 @@ function SectionLoadingSkeleton({ label }: { label: string }) {
   );
 }
 
+const MERIDIAN_SECTION_IDS = [
+  'control-map',
+  'reroute-lab',
+  'container-optimizer',
+  'customs-duty',
+  'quote-engine',
+] as const;
+
+const MERIDIAN_SHORTCUT_ITEMS: readonly StudioShortcutItem[] = [
+  { keys: '1-5', labelEn: 'Jump Core Sections', labelVi: 'Chuyển nhanh phân khu' },
+  { keys: 'Space', labelEn: 'Play / Pause 3D Port', labelVi: 'Chạy / Tạm dừng Cảng 3D' },
+  { keys: 'R', labelEn: 'Reset 3D Camera', labelVi: 'Đặt lại góc nhìn 3D' },
+  { keys: 'L', labelEn: 'Toggle EN / VI', labelVi: 'Đổi ngôn ngữ EN / VI' },
+  { keys: '?', labelEn: 'Shortcut Legend', labelVi: 'Bảng phím tắt' },
+];
+
 export function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [theme, setTheme] = useState<Theme>('light');
   const [currency, setCurrency] = useState<Currency>('USD');
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   const [selectedCorridorId, setSelectedCorridorId] = useState<string>(
     SHIPPING_CORRIDORS[0].id,
@@ -174,6 +200,43 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && blModalWaybill) {
+        setBlModalWaybill(null);
+        return;
+      }
+      const action = resolveStudioShortcut(
+        extractShortcutEventLike(e),
+        MERIDIAN_SECTION_IDS.length,
+        shortcutHelpOpen,
+      );
+      if (!action) return;
+      if (action.type === 'toggle-pause') {
+        e.preventDefault();
+        dispatchWave9StageControl('toggle-pause');
+      } else if (action.type === 'reset-camera') {
+        dispatchWave9StageControl('reset-camera');
+      } else if (action.type === 'toggle-lang') {
+        setLang((prev) => (prev === 'en' ? 'vi' : 'en'));
+      } else if (action.type === 'toggle-help') {
+        e.preventDefault();
+        setShortcutHelpOpen((prev) => !prev);
+      } else if (action.type === 'close-help') {
+        setShortcutHelpOpen(false);
+      } else if (action.type === 'section') {
+        const targetId = MERIDIAN_SECTION_IDS[action.index - 1];
+        if (targetId) {
+          document
+            .getElementById(targetId)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutHelpOpen, blModalWaybill]);
 
   const t = I18N[lang];
 
@@ -495,6 +558,14 @@ export function App() {
       </main>
 
       <Footer t={t} />
+
+      <StudioShortcutLegend
+        lang={lang}
+        open={shortcutHelpOpen}
+        onToggle={() => setShortcutHelpOpen((prev) => !prev)}
+        onClose={() => setShortcutHelpOpen(false)}
+        items={MERIDIAN_SHORTCUT_ITEMS}
+      />
 
       {activePrintWaybill && blModalWaybill && (
         <Suspense fallback={null}>
