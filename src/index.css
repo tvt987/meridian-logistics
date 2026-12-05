@@ -62,8 +62,6 @@
 }
 
 html {
-  scroll-behavior: smooth;
-  overscroll-behavior: contain;
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   background-color: var(--bg);
   color: var(--text);
@@ -71,9 +69,12 @@ html {
   --ease-silky: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.scroll-contain {
+  overscroll-behavior: contain;
+}
+
 body {
   margin: 0;
-  overscroll-behavior: contain;
   background-color: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;

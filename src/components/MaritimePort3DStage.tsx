@@ -498,6 +498,7 @@ export function MaritimePort3DStage({
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
       e.preventDefault();
       if (!manualOrbitRef.current) {
         rayOffset.copy(currentCamPosRef.current).sub(orbitTargetRef.current);
