@@ -419,9 +419,12 @@ describe('Maritime Port 3D Physics, Hydrostatic SOLAS & STS Crane Engine (v5.0)'
     const quay = getCameraPresetPose('quay-overview');
     const cabin = getCameraPresetPose('crane-cabin');
     const bow = getCameraPresetPose('vessel-bow');
-    expect(Object.keys(CAMERA_PRESETS)).toHaveLength(3);
+    const xray = getCameraPresetPose('xray-gm');
+    const storm = getCameraPresetPose('suez-storm');
+    expect(Object.keys(CAMERA_PRESETS)).toHaveLength(5);
     expect(quay.position).not.toEqual(cabin.position);
     expect(cabin.position).not.toEqual(bow.position);
+    expect(xray.position).not.toEqual(storm.position);
     expect(easeInOutCubic(0)).toBe(0);
     expect(easeInOutCubic(0.5)).toBeCloseTo(0.5, 5);
     expect(easeInOutCubic(1)).toBe(1);

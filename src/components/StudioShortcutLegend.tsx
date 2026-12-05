@@ -10,6 +10,7 @@ interface StudioShortcutLegendProps {
   onToggle: () => void;
   onClose: () => void;
   items: readonly StudioShortcutItem[];
+  hideFloatingButton?: boolean;
 }
 
 export function StudioShortcutLegend({
@@ -18,11 +19,16 @@ export function StudioShortcutLegend({
   onToggle,
   onClose,
   items,
+  hideFloatingButton = false,
 }: StudioShortcutLegendProps) {
   const isVi = lang === 'vi';
 
+  if (hideFloatingButton && !open) {
+    return null;
+  }
+
   return (
-    <div className="no-print fixed bottom-3 left-3 z-40 flex max-w-[calc(100vw-24px)] flex-col items-start gap-2">
+    <div className="no-print fixed top-14 right-3 z-50 flex max-w-[calc(100vw-24px)] flex-col items-end gap-2">
       {open && (
         <div
           role="dialog"
@@ -62,21 +68,23 @@ export function StudioShortcutLegend({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-label={isVi ? 'Mở bảng phím tắt Studio (?)' : 'Toggle Studio Shortcuts (?)'}
-        data-testid="studio-shortcut-pill"
-        className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-[var(--text)] shadow-md backdrop-blur-md transition-all hover:border-[var(--accent-cyan)]"
-      >
-        <kbd className="rounded bg-[var(--bg-navy)] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-          ?
-        </kbd>
-        <span className="hidden sm:inline">
-          {isVi ? 'PHÍM TẮT' : 'SHORTCUTS'}
-        </span>
-      </button>
+      {!hideFloatingButton && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={isVi ? 'Mở bảng phím tắt Studio (?)' : 'Toggle Studio Shortcuts (?)'}
+          data-testid="studio-shortcut-pill"
+          className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-[var(--text)] shadow-md backdrop-blur-md transition-all hover:border-[var(--accent-cyan)]"
+        >
+          <kbd className="rounded bg-[var(--bg-navy)] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+            ?
+          </kbd>
+          <span className="hidden sm:inline">
+            {isVi ? 'PHÍM TẮT' : 'SHORTCUTS'}
+          </span>
+        </button>
+      )}
     </div>
   );
 }

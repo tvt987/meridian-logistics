@@ -285,7 +285,7 @@ export function GlobalCorridorMap({
                   }
                 />
 
-                {/* Flowing animated directional vector */}
+                {/* Flowing directional vector (zero feGaussianBlur software filter overhead) */}
                 {!isBlocked && !isStandby && (
                   <path
                     d={lane.svgPath}
@@ -295,7 +295,6 @@ export function GlobalCorridorMap({
                     strokeOpacity={baseOpacity}
                     strokeDasharray="10 14"
                     strokeLinecap="round"
-                    filter={isRerouted || isSelected ? 'url(#laneSignalGlow)' : undefined}
                     className={`animate-route-flow ${
                       paused ? 'animate-route-flow-paused' : ''
                     }`}
@@ -304,68 +303,23 @@ export function GlobalCorridorMap({
 
                 {/* Secondary Air Leg for Sea-Air Hybrid (DXB / SIN) */}
                 {lane.secondaryAirPath && (
-                  <>
-                    <path
-                      id={airLegPathId}
-                      d={lane.secondaryAirPath}
-                      fill="none"
-                      stroke="#D97706"
-                      strokeWidth={isStandby ? 1.2 : 2.3}
-                      strokeOpacity={isStandby ? 0.25 : 0.88}
-                      strokeDasharray="5 5"
-                      strokeLinecap="round"
-                      className={
-                        isStandby
-                          ? undefined
-                          : `animate-route-flow ${
-                              paused ? 'animate-route-flow-paused' : ''
-                            }`
-                      }
-                    />
-                    {!paused && !isStandby && (
-                      <circle r="3.4" fill="#D97706" stroke="#FFFFFF" strokeWidth="1">
-                        <animateMotion dur="5.2s" repeatCount="indefinite">
-                          <mpath href={`#${airLegPathId}`} />
-                        </animateMotion>
-                      </circle>
-                    )}
-                  </>
-                )}
-
-                {/* Live Moving Vessel / Aircraft Marker */}
-                {!paused && !isBlocked && !isStandby && (
-                  <g>
-                    {lane.markerType === 'plane' ? (
-                      <polygon
-                        points="5,0 -3.5,-3 -1.5,0 -3.5,3"
-                        fill="#D97706"
-                        stroke="#FFFFFF"
-                        strokeWidth="0.7"
-                      >
-                        <animateMotion
-                          dur="5.5s"
-                          repeatCount="indefinite"
-                          rotate="auto"
-                        >
-                          <mpath href={`#${primaryPathId}`} />
-                        </animateMotion>
-                      </polygon>
-                    ) : (
-                      <circle
-                        r={isRerouted ? 4.2 : 3.4}
-                        fill={color}
-                        stroke="#FFFFFF"
-                        strokeWidth="1.2"
-                      >
-                        <animateMotion
-                          dur={isRerouted ? '11s' : '8.5s'}
-                          repeatCount="indefinite"
-                        >
-                          <mpath href={`#${primaryPathId}`} />
-                        </animateMotion>
-                      </circle>
-                    )}
-                  </g>
+                  <path
+                    id={airLegPathId}
+                    d={lane.secondaryAirPath}
+                    fill="none"
+                    stroke="#D97706"
+                    strokeWidth={isStandby ? 1.2 : 2.3}
+                    strokeOpacity={isStandby ? 0.25 : 0.88}
+                    strokeDasharray="5 5"
+                    strokeLinecap="round"
+                    className={
+                      isStandby
+                        ? undefined
+                        : `animate-route-flow ${
+                            paused ? 'animate-route-flow-paused' : ''
+                          }`
+                    }
+                  />
                 )}
 
                 {/* Cape Reroute +12d Route Callout Pill when Red Sea Closed */}

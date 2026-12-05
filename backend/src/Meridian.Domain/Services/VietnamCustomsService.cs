@@ -10,7 +10,7 @@ public interface IVietnamCustomsService
 
 public sealed class VietnamCustomsService : IVietnamCustomsService
 {
-    private static readonly string[] Regimes = ["MFN", "EVFTA", "CPTPP", "ACFTA"];
+    private static readonly string[] Regimes = ["MFN", "EVFTA", "CPTPP", "RCEP", "ACFTA"];
 
     public CustomsLandedCostResponse CalculateLandedCost(CustomsLandedCostRequest request)
     {
@@ -126,6 +126,7 @@ public sealed class VietnamCustomsService : IVietnamCustomsService
             "MFN" => preset.MfnRatePct,
             "EVFTA" => preset.EvftaRatePct,
             "CPTPP" => preset.CptppRatePct,
+            "RCEP" => preset.RcepRatePct,
             "ACFTA" => preset.AcftaRatePct,
             _ => preset.MfnRatePct
         };

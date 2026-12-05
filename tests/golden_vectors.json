@@ -1,0 +1,195 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "meridian-logistics",
+  "description": "Shared cross-language mathematical parity vectors verified by Vitest (TypeScript) and xUnit (.NET 10 Meridian.Api.Tests).",
+  "hydrostaticsVectors": [
+    {
+      "id": "solas-balanced-nominal",
+      "description": "Balanced 14,000-TEU Neo-Panamax stow: GM >= 0.15m, zero heel, trim from LCF offset",
+      "input": {
+        "lightshipTonnes": 52000,
+        "lightshipKgMeters": 11.2,
+        "kmMeters": 14.6,
+        "freeSurfaceMomentTonnesM": 28500,
+        "lcfMeters": -3.2,
+        "mctTonnesMPerCm": 1450,
+        "lbpMeters": 350,
+        "baseDraftMeters": 10.4,
+        "tpcTonnesPerCm": 118,
+        "loads": [
+          { "id": "PORT-A", "weightTonnes": 6000, "xMeters": -20, "yMeters": -10, "zMeters": 13.0 },
+          { "id": "STBD-A", "weightTonnes": 6000, "xMeters": -20, "yMeters": 10, "zMeters": 13.0 },
+          { "id": "AFT-CL", "weightTonnes": 4000, "xMeters": 45, "yMeters": 0, "zMeters": 14.5 }
+        ]
+      },
+      "expected": {
+        "displacementTonnes": 68000,
+        "kgMeters": 11.7118,
+        "fscMeters": 0.4191,
+        "gmMeters": 2.4691,
+        "solasGmCompliant": true,
+        "heelAngleRad": 0.0,
+        "heelAngleDeg": 0.0,
+        "trimMeters": -0.0607,
+        "complianceStatus": "SOLAS_COMPLIANT"
+      },
+      "tolerance": 0.002
+    },
+    {
+      "id": "solas-starboard-asymmetric-heel",
+      "description": "Heavy asymmetric starboard deck stow verifying exact theta = atan(sum(w_i*y_i)/(Delta*GM)) and longitudinal trim",
+      "input": {
+        "lightshipTonnes": 58000,
+        "lightshipKgMeters": 11.5,
+        "kmMeters": 14.5,
+        "freeSurfaceMomentTonnesM": 30000,
+        "lcfMeters": -2.0,
+        "mctTonnesMPerCm": 1400,
+        "lbpMeters": 350,
+        "baseDraftMeters": 10.4,
+        "tpcTonnesPerCm": 118,
+        "loads": [
+          { "id": "STBD-OUTER-1", "weightTonnes": 1000, "xMeters": 38, "yMeters": 9, "zMeters": 16.0 },
+          { "id": "STBD-OUTER-2", "weightTonnes": 1000, "xMeters": 18, "yMeters": 8, "zMeters": 15.0 }
+        ]
+      },
+      "expected": {
+        "displacementTonnes": 60000,
+        "kgMeters": 11.6333,
+        "fscMeters": 0.5,
+        "gmMeters": 2.3667,
+        "solasGmCompliant": true,
+        "heelAngleRad": 0.1192,
+        "heelAngleDeg": 6.8268,
+        "trimMeters": 0.4286,
+        "complianceStatus": "SOLAS_NON_COMPLIANT"
+      },
+      "tolerance": 0.005
+    },
+    {
+      "id": "solas-low-gm-regulatory-breach",
+      "description": "High top-heavy deck load + large free-surface moment pushing GM strictly below SOLAS 0.15m floor",
+      "input": {
+        "lightshipTonnes": 40000,
+        "lightshipKgMeters": 12.8,
+        "kmMeters": 14.2,
+        "freeSurfaceMomentTonnesM": 55000,
+        "lcfMeters": 0.0,
+        "mctTonnesMPerCm": 1200,
+        "lbpMeters": 320,
+        "baseDraftMeters": 10.4,
+        "tpcTonnesPerCm": 110,
+        "loads": [
+          { "id": "TOP-STACK", "weightTonnes": 10000, "xMeters": 12, "yMeters": 1.0, "zMeters": 16.8 }
+        ]
+      },
+      "expected": {
+        "displacementTonnes": 50000,
+        "kgMeters": 13.6,
+        "fscMeters": 1.1,
+        "gmMeters": -0.5,
+        "solasGmCompliant": false,
+        "trimMeters": 1.0,
+        "complianceStatus": "SOLAS_NON_COMPLIANT"
+      },
+      "tolerance": 0.005
+    }
+  ],
+  "admiraltyPropulsionVectors": [
+    {
+      "id": "suez-reference-21kn",
+      "description": "Reference speed 21 kn on Suez Direct 8,950 nm baseline",
+      "input": {
+        "speedKnots": 21.0,
+        "referenceSpeedKnots": 21.0,
+        "referenceFuelTonnesPerDay": 112.0,
+        "distanceNauticalMiles": 8950,
+        "vlsfoPriceUsdPerTonne": 640,
+        "euEtsCarbonUsdPerTonneCo2": 88,
+        "euEtsCoverageRatio": 0.5,
+        "dailyDemurrageUsd": 38000
+      },
+      "expected": {
+        "dailyFuelTonnes": 112.0,
+        "transitDays": 17.7579,
+        "voyageFuelTonnes": 1988.8889,
+        "co2Tonnes": 6193.4
+      },
+      "tolerance": 0.05
+    },
+    {
+      "id": "cape-slow-steam-16kn",
+      "description": "Slow-steaming 16 kn around Cape of Good Hope (12,450 nm) demonstrating cubic F_day ∝ v^3 and quadratic F_voyage ∝ v^2 * d",
+      "input": {
+        "speedKnots": 16.0,
+        "referenceSpeedKnots": 21.0,
+        "referenceFuelTonnesPerDay": 112.0,
+        "distanceNauticalMiles": 12450,
+        "vlsfoPriceUsdPerTonne": 640,
+        "euEtsCarbonUsdPerTonneCo2": 88,
+        "euEtsCoverageRatio": 0.5,
+        "dailyDemurrageUsd": 38000
+      },
+      "expected": {
+        "dailyFuelTonnes": 49.5359,
+        "transitDays": 32.4219,
+        "voyageFuelTonnes": 1606.0468,
+        "co2Tonnes": 5001.23
+      },
+      "tolerance": 0.05
+    },
+    {
+      "id": "cubic-law-doubling-ratio",
+      "description": "Exact scaling check: 20 kn vs 10 kn on identical 4,800 nm leg yields exactly 8x daily fuel and 4x voyage fuel",
+      "inputFast": {
+        "speedKnots": 20.0,
+        "referenceSpeedKnots": 20.0,
+        "referenceFuelTonnesPerDay": 100.0,
+        "distanceNauticalMiles": 4800
+      },
+      "inputSlow": {
+        "speedKnots": 10.0,
+        "referenceSpeedKnots": 20.0,
+        "referenceFuelTonnesPerDay": 100.0,
+        "distanceNauticalMiles": 4800
+      },
+      "expectedDailyFuelRatio": 8.0,
+      "expectedVoyageFuelRatio": 4.0,
+      "tolerance": 0.0001
+    }
+  ],
+  "vietnamCustomsVectors": [
+    {
+      "id": "rcep-electronics-parity",
+      "presetId": "electronics-servers",
+      "regime": "RCEP",
+      "fobValueUsd": 128000,
+      "freightUsd": 4850,
+      "insuranceUsd": 598,
+      "unitQuantity": 32,
+      "vatRatePct": 8,
+      "sctRatePct": 0,
+      "localClearanceFeesUsd": 340,
+      "expectedCifUsd": 133448,
+      "expectedDutyRatePct": 0,
+      "expectedTotalLandedCostUsd": 144463.84
+    },
+    {
+      "id": "evfta-apparel-parity",
+      "presetId": "apparel-textiles",
+      "regime": "EVFTA",
+      "fobValueUsd": 50000,
+      "freightUsd": 3000,
+      "insuranceUsd": 250,
+      "unitQuantity": 1000,
+      "vatRatePct": 8,
+      "sctRatePct": 0,
+      "localClearanceFeesUsd": 350,
+      "expectedCifUsd": 53250,
+      "expectedDutyRatePct": 3.5,
+      "expectedImportDutyUsd": 1863.75,
+      "expectedVatUsd": 4409.1,
+      "expectedTotalLandedCostUsd": 59872.85
+    }
+  ]
+}

@@ -251,8 +251,8 @@ public sealed class MeridianApiIntegrationTests : IClassFixture<WebApplicationFa
         Assert.NotNull(res);
         Assert.Equal("8471.90.90", res.HsCode);
         Assert.Equal(0m, res.ImportDutyUsd);
-        Assert.Equal(4, res.Comparisons.Count);
-        Assert.Equal(["MFN", "EVFTA", "CPTPP", "ACFTA"], res.Comparisons.Select(c => c.Regime).ToArray());
+        Assert.Equal(5, res.Comparisons.Count);
+        Assert.Equal(["MFN", "EVFTA", "CPTPP", "RCEP", "ACFTA"], res.Comparisons.Select(c => c.Regime).ToArray());
         Assert.True(res.SavingsVsMfnUsd > 7000m);
     }
 

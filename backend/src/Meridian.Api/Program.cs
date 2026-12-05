@@ -32,6 +32,8 @@ builder.Services.AddSingleton<IContainerBalanceService, ContainerBalanceService>
 builder.Services.AddSingleton<ICorridorRerouteService, CorridorRerouteService>();
 builder.Services.AddSingleton<IIncotermsAllocationService, IncotermsAllocationService>();
 builder.Services.AddSingleton<IPortCorridorTelemetryService, PortCorridorTelemetryService>();
+builder.Services.AddSingleton<IVesselHydrostaticsService, VesselHydrostaticsService>();
+builder.Services.AddSingleton<IBerthSlotLockService, BerthSlotLockService>();
 
 var app = builder.Build();
 
@@ -181,6 +183,37 @@ v1.MapGet("/corridors/ports", (string? disruptions, IPortCorridorTelemetryServic
 
     var result = service.GetTelemetry(active);
     return Results.Ok(result);
+});
+
+v1.MapPost("/vessel/hydrostatics", (VesselHydrostaticsRequest request, IVesselHydrostaticsService service) =>
+{
+    if (request.LightshipTonnes <= 0 || request.KmMeters <= 0 || request.MctTonnesMPerCm <= 0)
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["vessel"] = ["LightshipTonnes, KmMeters, and MctTonnesMPerCm must be > 0."]
+        });
+    }
+    return Results.Ok(service.ComputeHydrostatics(request));
+});
+
+v1.MapPost("/vessel/admiralty-propulsion", (AdmiraltyPropulsionRequest request, IVesselHydrostaticsService service) =>
+{
+    if (request.SpeedKnots <= 0 || request.ReferenceSpeedKnots <= 0 || request.ReferenceFuelTonnesPerDay <= 0 || request.DistanceNauticalMiles <= 0)
+    {
+        return Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["propulsion"] = ["SpeedKnots, ReferenceSpeedKnots, ReferenceFuelTonnesPerDay, and DistanceNauticalMiles must be > 0."]
+        });
+    }
+    return Results.Ok(service.ComputeAdmiraltyPropulsion(request));
+});
+
+v1.MapPost("/berths/lock", (HttpRequest httpReq, BerthSlotLockRequest request, IBerthSlotLockService service) =>
+{
+    var idempotencyKey = httpReq.Headers["Idempotency-Key"].FirstOrDefault() ?? string.Empty;
+    var outcome = service.AcquireLock(idempotencyKey, request);
+    return Results.Json(outcome.Payload, statusCode: outcome.HttpStatus);
 });
 
 app.Run();

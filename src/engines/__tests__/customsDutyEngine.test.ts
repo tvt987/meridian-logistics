@@ -153,13 +153,14 @@ describe('Vietnam HS Code Import Duty, VAT & FTA Landed-Cost Engine (src/engines
     );
   });
 
-  it('always returns a full 4-regime comparison table (MFN, EVFTA, CPTPP, ACFTA)', () => {
+  it('always returns a full 5-regime comparison table (MFN, EVFTA, CPTPP, RCEP, ACFTA)', () => {
     const res = calculateVietnamCustomsDuty(BASE_DUTY_INPUT);
-    expect(res.comparisons).toHaveLength(4);
+    expect(res.comparisons).toHaveLength(5);
     expect(res.comparisons.map((r) => r.regime)).toEqual([
       'MFN',
       'EVFTA',
       'CPTPP',
+      'RCEP',
       'ACFTA',
     ]);
     expect(res.comparisons[0].savingsVsMfnUsd).toBe(0);

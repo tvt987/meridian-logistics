@@ -42,6 +42,14 @@ export const FTA_REGIME_META: Record<
     originRegionEn: 'JP, AU, CA, SG, UK, MX...',
     originRegionVi: 'Nhật, Úc, Canada, Singapore, Anh...',
   },
+  RCEP: {
+    code: 'RCEP',
+    labelEn: 'RCEP (Asia-Pacific)',
+    labelVi: 'RCEP (Châu Á – TBD)',
+    certificateLabel: 'RCEP C/O (ASEAN+5)',
+    originRegionEn: 'ASEAN + JP, KR, CN, AU, NZ',
+    originRegionVi: 'ASEAN + Nhật, Hàn, Trung, Úc, NZ',
+  },
   ACFTA: {
     code: 'ACFTA',
     labelEn: 'ACFTA (Form E)',
@@ -63,6 +71,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 5,
     evftaRatePct: 0,
     cptppRatePct: 0,
+    rcepRatePct: 0,
     acftaRatePct: 0,
     defaultSctRatePct: 0,
     defaultVatRatePct: 8,
@@ -70,8 +79,8 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     defaultFreightUsd: 4850,
     defaultInsuranceUsd: 598,
     defaultUnits: 32,
-    coNoteEn: 'ITA-1 & EVFTA/CPTPP/Form E reduce import duty to 0%; eligible for VN 8% VAT relief.',
-    coNoteVi: 'Ưu đãi 0% theo EVFTA/CPTPP/Form E; áp dụng mức thuế GTGT giảm 8% theo Nghị định VN.',
+    coNoteEn: 'ITA-1 & EVFTA/CPTPP/RCEP/Form E reduce import duty to 0%; eligible for VN 8% VAT relief.',
+    coNoteVi: 'Ưu đãi 0% theo EVFTA/CPTPP/RCEP/Form E; áp dụng mức thuế GTGT giảm 8% theo Nghị định VN.',
   },
   {
     id: 'industrial-machinery',
@@ -83,6 +92,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 10,
     evftaRatePct: 0,
     cptppRatePct: 0,
+    rcepRatePct: 0,
     acftaRatePct: 0,
     defaultSctRatePct: 0,
     defaultVatRatePct: 8,
@@ -90,8 +100,8 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     defaultFreightUsd: 5600,
     defaultInsuranceUsd: 858,
     defaultUnits: 4,
-    coNoteEn: 'Zero-duty capital equipment under EVFTA (EUR.1), CPTPP, and ACFTA Form E.',
-    coNoteVi: 'Thuế nhập khẩu 0% cho máy móc tạo tài sản cố định khi xuất trình EUR.1 / CPTPP / Form E.',
+    coNoteEn: 'Zero-duty capital equipment under EVFTA (EUR.1), CPTPP, RCEP, and ACFTA Form E.',
+    coNoteVi: 'Thuế nhập khẩu 0% cho máy móc tạo tài sản cố định khi xuất trình EUR.1 / CPTPP / RCEP / Form E.',
   },
   {
     id: 'apparel-textiles',
@@ -103,6 +113,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 20,
     evftaRatePct: 3.5,
     cptppRatePct: 0,
+    rcepRatePct: 4.5,
     acftaRatePct: 5,
     defaultSctRatePct: 0,
     defaultVatRatePct: 8,
@@ -110,8 +121,8 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     defaultFreightUsd: 2450,
     defaultInsuranceUsd: 200,
     defaultUnits: 1200,
-    coNoteEn: 'CPTPP yarn-forward grants 0% duty; EVFTA cuts MFN 20% down to 3.5%.',
-    coNoteVi: 'CPTPP hưởng thuế 0% (quy tắc từ sợi trở đi); EVFTA giảm mạnh từ 20% xuống 3.5%.',
+    coNoteEn: 'CPTPP yarn-forward grants 0% duty; EVFTA cuts MFN 20% down to 3.5% (RCEP 4.5%).',
+    coNoteVi: 'CPTPP hưởng thuế 0% (quy tắc từ sợi trở đi); EVFTA giảm xuống 3.5% (RCEP 4.5%).',
   },
   {
     id: 'specialty-coffee-agri',
@@ -123,6 +134,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 30,
     evftaRatePct: 5,
     cptppRatePct: 4,
+    rcepRatePct: 5,
     acftaRatePct: 5,
     defaultSctRatePct: 0,
     defaultVatRatePct: 8,
@@ -130,7 +142,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     defaultFreightUsd: 1920,
     defaultInsuranceUsd: 171,
     defaultUnits: 2400,
-    coNoteEn: 'Phytosanitary certificate + FTA C/O cuts 30% MFN tariff to 4–5%.',
+    coNoteEn: 'Phytosanitary certificate + FTA C/O cuts 30% MFN tariff to 4–5% across CPTPP/EVFTA/RCEP.',
     coNoteVi: 'Cần Giấy kiểm dịch thực vật + C/O FTA giúp giảm thuế MFN 30% xuống chỉ còn 4–5%.',
   },
   {
@@ -143,6 +155,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 18,
     evftaRatePct: 6.2,
     cptppRatePct: 3.5,
+    rcepRatePct: 4.8,
     acftaRatePct: 5,
     defaultSctRatePct: 0,
     defaultVatRatePct: 10,
@@ -150,8 +163,8 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     defaultFreightUsd: 3800,
     defaultInsuranceUsd: 449,
     defaultUnits: 160,
-    coNoteEn: 'Standard 10% VAT applies to automotive assemblies; CPTPP cuts duty from 18% to 3.5%.',
-    coNoteVi: 'Áp dụng VAT tiêu chuẩn 10% cho phụ tùng ô tô; CPTPP giảm thuế nhập khẩu từ 18% xuống 3.5%.',
+    coNoteEn: 'Standard 10% VAT applies to automotive assemblies; CPTPP cuts duty from 18% to 3.5% (RCEP 4.8%).',
+    coNoteVi: 'Áp dụng VAT tiêu chuẩn 10% cho phụ tùng ô tô; CPTPP giảm xuống 3.5% (RCEP 4.8%).',
   },
   {
     id: 'cosmetics-medical',
@@ -163,6 +176,7 @@ export const VIETNAM_HS_PRESETS: HsTariffPreset[] = [
     mfnRatePct: 20,
     evftaRatePct: 2.5,
     cptppRatePct: 0,
+    rcepRatePct: 3.5,
     acftaRatePct: 5,
     defaultSctRatePct: 10,
     defaultVatRatePct: 10,
@@ -196,6 +210,8 @@ export function getDutyRateForRegime(
       return preset.evftaRatePct;
     case 'CPTPP':
       return preset.cptppRatePct;
+    case 'RCEP':
+      return preset.rcepRatePct;
     case 'ACFTA':
       return preset.acftaRatePct;
   }
@@ -254,7 +270,7 @@ export function calculateVietnamCustomsDuty(
     };
   };
 
-  const regimes: FtaRegime[] = ['MFN', 'EVFTA', 'CPTPP', 'ACFTA'];
+  const regimes: FtaRegime[] = ['MFN', 'EVFTA', 'CPTPP', 'RCEP', 'ACFTA'];
   const rawComparisons = regimes.map(computeForRegime);
   const mfnRow = rawComparisons[0];
 

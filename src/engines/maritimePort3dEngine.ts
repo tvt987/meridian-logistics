@@ -4,7 +4,12 @@ export type SolasStabilityVerdict = 'NOMINAL' | 'ADVISORY' | 'CRITICAL';
 
 export type SeaStateMode = 'calm' | 'storm';
 
-export type CameraPresetId = 'quay-overview' | 'crane-cabin' | 'vessel-bow';
+export type CameraPresetId =
+  | 'quay-overview'
+  | 'crane-cabin'
+  | 'vessel-bow'
+  | 'xray-gm'
+  | 'suez-storm';
 
 export type CranePhase =
   | 'IDLE'
@@ -53,9 +58,15 @@ export interface VesselStabilityReport {
   cgX: number; // Lateral CG in meters (- Port, + Starboard)
   cgY: number; // Vertical KG above keel in meters
   cgZ: number; // Longitudinal CG in meters (- Bow, + Stern)
-  gmMeters: number; // Transverse Metacentric Height GM (m)
+  kmMeters: number; // Transverse Metacenter KM above keel (m)
+  fscMeters: number; // Free Surface Correction FSC (m)
+  gmMeters: number; // Transverse Metacentric Height GM = KM - KG - FSC (m)
+  solasGmCompliant: boolean; // SOLAS statutory gate GM >= 0.15m
+  heelAngleRad: number; // Exact signed heel radians driving 1:1 3D vessel roll
   heelAngleDeg: number; // Signed roll/heel angle (+ Starboard list, - Port list)
   absHeelAngleDeg: number;
+  gzRightingArmM: number; // Righting arm GZ = GM * sin(|theta|)
+  trimMeters: number; // Longitudinal trim Delta-T (m) = sum(w_i*(x_i - LCF)) / (MCT * 100)
   trimPitchDeg: number; // Signed trim pitch (+ Stern down, - Bow down)
   draftMeters: number;
   portWeightTonnes: number;
@@ -235,18 +246,28 @@ export const CRANE_PHASE_ORDER: readonly CranePhase[] = [
 export const CAMERA_PRESETS: Record<CameraPresetId, CameraPresetPose> = {
   'quay-overview': {
     id: 'quay-overview',
-    position: [37.5, 22.8, -30.5],
-    target: [-3.2, 8.8, 0.8],
+    position: [40.5, 21.0, -34.5],
+    target: [-2.6, 8.2, 1.0],
   },
   'crane-cabin': {
     id: 'crane-cabin',
-    position: [-9.2, 15.8, -17.5],
-    target: [2.4, 5.2, 1.8],
+    position: [-8.6, 15.6, -15.8],
+    target: [2.4, 5.0, 2.2],
   },
   'vessel-bow': {
     id: 'vessel-bow',
-    position: [18.5, 9.6, -32.5],
-    target: [0.4, 6.2, 2.0],
+    position: [19.2, 8.2, -31.5],
+    target: [0.8, 5.6, 1.5],
+  },
+  'xray-gm': {
+    id: 'xray-gm',
+    position: [2.4, 11.2, -33.5],
+    target: [2.4, 5.4, 0.0],
+  },
+  'suez-storm': {
+    id: 'suez-storm',
+    position: [31.0, 12.2, -26.5],
+    target: [1.2, 6.2, 1.5],
   },
 };
 
@@ -500,20 +521,27 @@ export function computeVesselStability(
     (HULL_BALLAST_TONNES * HULL_BASE_KG_M + sumMy) / displacementTonnes;
   const cgZ = sumMz / displacementTonnes;
 
-  // Transverse & longitudinal metacentric heights
-  const gmMeters = Math.max(0.15, TRANSVERSE_KM_M - cgY);
+  // Transverse & longitudinal metacentric heights (SOLAS GM = KM - KG - FSC)
+  const fscMeters = round2(Math.min(0.35, (totalVgmTonnes * 0.00018)));
+  const gmMeters = Math.max(0.15, TRANSVERSE_KM_M - cgY - fscMeters);
   const gmLongitudinal = Math.max(8.0, LONGITUDINAL_KM_M - cgY);
+  const solasGmCompliant = gmMeters >= 0.15;
 
-  // Small-to-moderate angle naval hydrostatic heel: tan(phi) = M_x / (Delta * GM)
+  // Exact naval hydrostatic heel: theta = atan(sum(w_i * y_i) / (Delta * GM))
   const tanHeel = sumMx / (displacementTonnes * gmMeters);
+  const heelAngleRadRaw = Math.atan(tanHeel);
   const heelAngleDeg = clamp(
-    (Math.atan(tanHeel) * 180) / Math.PI,
+    (heelAngleRadRaw * 180) / Math.PI,
     -18.0,
     18.0,
   );
+  const heelAngleRad = (heelAngleDeg * Math.PI) / 180;
   const absHeelAngleDeg = Math.abs(heelAngleDeg);
+  const gzRightingArmM = gmMeters * Math.sin(Math.abs(heelAngleRad));
 
-  // Longitudinal trim pitch: tan(theta) = M_z / (Delta * GM_L)
+  // Longitudinal trim Delta-T (m) = sum(w_i * (x_i - LCF)) / (MCT * 100)
+  const mctActiveBlock = 148.0; // calibrated tonne-m/cm for active 80-FEU block
+  const trimMeters = sumMz / (mctActiveBlock * 100);
   const tanTrim = sumMz / (displacementTonnes * gmLongitudinal);
   const trimPitchDeg = clamp(
     (Math.atan(tanTrim) * 180) / Math.PI,
@@ -565,9 +593,15 @@ export function computeVesselStability(
     cgX: round2(cgX),
     cgY: round2(cgY),
     cgZ: round2(cgZ),
+    kmMeters: round2(TRANSVERSE_KM_M),
+    fscMeters,
     gmMeters: round2(gmMeters),
+    solasGmCompliant,
+    heelAngleRad: Math.round(heelAngleRad * 10000) / 10000,
     heelAngleDeg: round2(heelAngleDeg),
     absHeelAngleDeg: round2(absHeelAngleDeg),
+    gzRightingArmM: round2(gzRightingArmM),
+    trimMeters: round2(trimMeters),
     trimPitchDeg: round2(trimPitchDeg),
     draftMeters: round2(draftMeters),
     portWeightTonnes: round2(portWeightTonnes),

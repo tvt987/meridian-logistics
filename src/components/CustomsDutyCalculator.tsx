@@ -25,7 +25,7 @@ interface CustomsDutyCalculatorProps {
   currentQuoteDeclaredUsd: number;
 }
 
-const REGIMES: FtaRegime[] = ['MFN', 'EVFTA', 'CPTPP', 'ACFTA'];
+const REGIMES: FtaRegime[] = ['MFN', 'EVFTA', 'CPTPP', 'RCEP', 'ACFTA'];
 
 export function CustomsDutyCalculator({
   t,
@@ -153,6 +153,7 @@ export function CustomsDutyCalculator({
               const bestFta = Math.min(
                 preset.evftaRatePct,
                 preset.cptppRatePct,
+                preset.rcepRatePct,
                 preset.acftaRatePct,
               );
               return (

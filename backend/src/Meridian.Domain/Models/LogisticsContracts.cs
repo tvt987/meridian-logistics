@@ -45,6 +45,7 @@ public sealed record HsTariffSpec(
     decimal MfnRatePct,
     decimal EvftaRatePct,
     decimal CptppRatePct,
+    decimal RcepRatePct,
     decimal AcftaRatePct,
     decimal DefaultSctRatePct,
     int DefaultVatRatePct);
@@ -375,3 +376,86 @@ public sealed record CorridorsPortsTelemetryResponse(
     string Advisory,
     IReadOnlyList<PortTelemetryDto> Ports,
     IReadOnlyList<CorridorStatusDto> Corridors);
+
+/* ============================================================================
+ * 7. SOLAS VGM Hydrostatics, Cubic Admiralty Propulsion & Berth 409 Lock (v6.0)
+ * ============================================================================ */
+
+public sealed record HydrostaticCargoLoadDto(
+    string? Id,
+    double WeightTonnes,
+    double XMeters,
+    double YMeters,
+    double ZMeters);
+
+public sealed record VesselHydrostaticsRequest(
+    double LightshipTonnes,
+    double LightshipKgMeters,
+    double KmMeters,
+    double FreeSurfaceMomentTonnesM,
+    double LcfMeters,
+    double MctTonnesMPerCm,
+    double? LbpMeters = 350.0,
+    double? BaseDraftMeters = 10.4,
+    double? TpcTonnesPerCm = 118.0,
+    IReadOnlyList<HydrostaticCargoLoadDto>? Loads = null);
+
+public sealed record VesselHydrostaticsResponse(
+    double DisplacementTonnes,
+    double TotalCargoTonnes,
+    double KgMeters,
+    double KmMeters,
+    double FscMeters,
+    double GmMeters,
+    bool SolasGmCompliant,
+    double HeelingMomentTonnesM,
+    double HeelAngleRad,
+    double HeelAngleDeg,
+    double GzRightingArmMeters,
+    double TrimmingMomentTonnesM,
+    double TrimMeters,
+    double TrimPitchRad,
+    double TrimPitchDeg,
+    double MeanDraftMeters,
+    double ForwardDraftMeters,
+    double AftDraftMeters,
+    string ComplianceStatus);
+
+public sealed record AdmiraltyPropulsionRequest(
+    double SpeedKnots,
+    double ReferenceSpeedKnots,
+    double ReferenceFuelTonnesPerDay,
+    double DistanceNauticalMiles,
+    double? VlsfoPriceUsdPerTonne = 640.0,
+    double? EuEtsCarbonUsdPerTonneCo2 = 88.0,
+    double? EuEtsCoverageRatio = 0.5,
+    double? DailyDemurrageUsd = 38000.0);
+
+public sealed record AdmiraltyPropulsionResponse(
+    double SpeedKnots,
+    double ReferenceSpeedKnots,
+    double DistanceNauticalMiles,
+    double TransitDays,
+    double DailyFuelTonnes,
+    double VoyageFuelTonnes,
+    double Co2Tonnes,
+    double BunkerCostUsd,
+    double CarbonTaxUsd,
+    double DemurrageCostUsd,
+    double TotalVoyageCostUsd);
+
+public sealed record BerthSlotLockRequest(
+    string BerthId,
+    string VesselName,
+    string CarrierCode,
+    string EtaWindow,
+    decimal DepositUsd);
+
+public sealed record BerthSlotLockResponse(
+    string IdempotencyStatus,
+    string? LockId,
+    string BerthId,
+    string VesselName,
+    string CarrierCode,
+    DateTimeOffset ExpiresAtUtc,
+    string Detail);

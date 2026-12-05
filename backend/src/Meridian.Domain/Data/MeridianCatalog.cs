@@ -126,37 +126,37 @@ public static class MeridianCatalog
             ["electronics-servers"] = new(
                 "electronics-servers", "8471.50.10", "Electronics / AI Servers",
                 "Enterprise Rackmount Servers, GPU Compute Nodes & Switching Gear",
-                MfnRatePct: 5m, EvftaRatePct: 0m, CptppRatePct: 0m, AcftaRatePct: 0m,
+                MfnRatePct: 5m, EvftaRatePct: 0m, CptppRatePct: 0m, RcepRatePct: 0m, AcftaRatePct: 0m,
                 DefaultSctRatePct: 0m, DefaultVatRatePct: 8),
 
             ["industrial-machinery"] = new(
                 "industrial-machinery", "8457.10.00", "Industrial Machinery",
                 "5-Axis CNC Machining Centers, SMT Lines & Robotics Arms",
-                MfnRatePct: 10m, EvftaRatePct: 0m, CptppRatePct: 0m, AcftaRatePct: 0m,
+                MfnRatePct: 10m, EvftaRatePct: 0m, CptppRatePct: 0m, RcepRatePct: 0m, AcftaRatePct: 0m,
                 DefaultSctRatePct: 0m, DefaultVatRatePct: 8),
 
             ["apparel-textiles"] = new(
                 "apparel-textiles", "6201.40.90", "Apparel / Textiles",
                 "Technical Waterproof Outerwear, Performance Fabrics & Garment Lots",
-                MfnRatePct: 20m, EvftaRatePct: 3.5m, CptppRatePct: 0m, AcftaRatePct: 5m,
+                MfnRatePct: 20m, EvftaRatePct: 3.5m, CptppRatePct: 0m, RcepRatePct: 4.5m, AcftaRatePct: 5m,
                 DefaultSctRatePct: 0m, DefaultVatRatePct: 8),
 
             ["specialty-coffee-agri"] = new(
                 "specialty-coffee-agri", "0901.21.20", "Specialty Coffee / Agri",
                 "Roasted Single-Origin Specialty Coffee Beans & High-Grade Extracts",
-                MfnRatePct: 30m, EvftaRatePct: 5m, CptppRatePct: 4m, AcftaRatePct: 5m,
+                MfnRatePct: 30m, EvftaRatePct: 5m, CptppRatePct: 4m, RcepRatePct: 5m, AcftaRatePct: 5m,
                 DefaultSctRatePct: 0m, DefaultVatRatePct: 8),
 
             ["automotive-ev-parts"] = new(
                 "automotive-ev-parts", "8708.99.80", "Automotive EV Parts",
                 "EV Inverter Assemblies, Thermal Pumps & Suspension Sub-Frames",
-                MfnRatePct: 18m, EvftaRatePct: 6.2m, CptppRatePct: 3.5m, AcftaRatePct: 5m,
+                MfnRatePct: 18m, EvftaRatePct: 6.2m, CptppRatePct: 3.5m, RcepRatePct: 4.8m, AcftaRatePct: 5m,
                 DefaultSctRatePct: 0m, DefaultVatRatePct: 10),
 
             ["cosmetics-medical"] = new(
                 "cosmetics-medical", "3304.99.30", "Cosmetics / Medical",
                 "Clinical Derma Serums, Aesthetic Formulas & Diagnostic Consumables",
-                MfnRatePct: 20m, EvftaRatePct: 2.5m, CptppRatePct: 0m, AcftaRatePct: 5m,
+                MfnRatePct: 20m, EvftaRatePct: 2.5m, CptppRatePct: 0m, RcepRatePct: 3.5m, AcftaRatePct: 5m,
                 DefaultSctRatePct: 10m, DefaultVatRatePct: 10)
         };
 
@@ -166,7 +166,16 @@ public static class MeridianCatalog
             ["MFN"] = "Standard Commercial Invoice",
             ["EVFTA"] = "EUR.1 / REX Self-Cert",
             ["CPTPP"] = "CPTPP Origin Cert",
+            ["RCEP"] = "RCEP C/O (ASEAN+5)",
             ["ACFTA"] = "C/O Form E (ASEAN-China)"
+        };
+
+    public static readonly IReadOnlyDictionary<string, string> Berths =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CM-04"] = "Cai Mep - Thi Vai Deep-Water Berth CM-04 (16.5m Draft, 3 STS Cranes)",
+            ["CM-03"] = "Cai Mep - Thi Vai Deep-Water Berth CM-03 (15.8m Draft, 3 STS Cranes)",
+            ["CM-05"] = "Cai Mep - Thi Vai Deep-Water Berth CM-05 (16.0m Draft, 2 STS Cranes)"
         };
 
     public static readonly IReadOnlyList<GlobalPortSpec> Ports =

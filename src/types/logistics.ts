@@ -314,7 +314,7 @@ export interface ContainerPackingResult {
   containers: ContainerLoadBay[];
 }
 
-export type FtaRegime = 'MFN' | 'EVFTA' | 'CPTPP' | 'ACFTA';
+export type FtaRegime = 'MFN' | 'EVFTA' | 'CPTPP' | 'RCEP' | 'ACFTA';
 
 export interface HsTariffPreset {
   id: string;
@@ -326,6 +326,7 @@ export interface HsTariffPreset {
   mfnRatePct: number;
   evftaRatePct: number;
   cptppRatePct: number;
+  rcepRatePct: number;
   acftaRatePct: number;
   defaultSctRatePct: number;
   defaultVatRatePct: 8 | 10;
