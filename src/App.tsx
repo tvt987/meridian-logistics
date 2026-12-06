@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloseIcon, MeridianLogo, MoonIcon, SunIcon } from './components/Icons';
+import { CloseIcon, FileTextIcon, MeridianLogo, MoonIcon, SunIcon } from './components/Icons';
 import {
   StudioShortcutLegend,
   type StudioShortcutItem,
@@ -87,6 +87,7 @@ const MaritimePort3DStage = lazy(() => import('./components/MaritimePort3DStage'
 const MaritimeInspectorRail = lazy(() => import('./components/MaritimeInspectorRail'));
 const DeepStudioDrawer = lazy(() => import('./components/DeepStudioDrawer'));
 const TradeDocStudio = lazy(() => import('./components/TradeDocStudio'));
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 const MERIDIAN_SHORTCUT_ITEMS: readonly StudioShortcutItem[] = [
   { keys: '1-5', labelEn: 'Switch Inspector Tabs', labelVi: 'Đổi tab Thanh kiểm định' },
@@ -131,6 +132,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<InspectorTabId>('hydro');
   const [activeStudio, setActiveStudio] = useState<DeepStudioModalId>(null);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
 
   // 3D Deep-Water Port & SOLAS Hydrostatics State (Default: 09:30 Crisp Maritime Harbor Morning!)
   const [containers, setContainers] = useState<PortContainer[]>(() =>
@@ -226,6 +228,12 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (docsOpen) {
+        if (e.key === 'Escape') {
+          setDocsOpen(false);
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         if (blModalWaybill) {
           setBlModalWaybill(null);
@@ -267,7 +275,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutHelpOpen, blModalWaybill, activeStudio]);
+  }, [shortcutHelpOpen, blModalWaybill, activeStudio, docsOpen]);
 
   const t = I18N[lang];
   const stability = useMemo(() => computeVesselStability(containers), [containers]);
@@ -539,6 +547,24 @@ export function App() {
 
         {/* Right Compact Controls */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* Interactive 4-Doc Engineering Dossier Launcher (Cleanly in 52px Masthead — zero HUD overlap!) */}
+          <button
+            type="button"
+            onClick={() => setDocsOpen(true)}
+            data-testid="project-docs-launcher"
+            aria-label={lang === 'vi' ? 'Mở Tài liệu Dự án & Kiến trúc' : 'Open Project Docs & Architecture'}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors ${
+              docsOpen
+                ? 'border-sky-400 bg-sky-500 text-slate-950'
+                : 'border-sky-400/55 bg-sky-950/60 text-sky-200 hover:border-sky-300 hover:bg-sky-900/70 hover:text-white'
+            }`}
+          >
+            <FileTextIcon className="h-3 w-3 shrink-0" />
+            <span className="whitespace-nowrap">
+              {lang === 'vi' ? 'Tài liệu' : 'Docs'}
+            </span>
+          </button>
+
           {/* Currency */}
           <div className="hidden items-center rounded-md border border-slate-700 bg-slate-900 p-0.5 sm:flex">
             {(['USD', 'VND'] as Currency[]).map((cur) => (
@@ -886,6 +912,17 @@ export function App() {
         items={MERIDIAN_SHORTCUT_ITEMS}
         hideFloatingButton
       />
+
+      {docsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsOpen}
+            onClose={() => setDocsOpen(false)}
+            lang={lang}
+            theme={theme}
+          />
+        </Suspense>
+      )}
 
       {activePrintWaybill && blModalWaybill && (
         <Suspense fallback={null}>
