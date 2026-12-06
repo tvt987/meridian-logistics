@@ -314,8 +314,8 @@ export function MaritimePort3DStage({
         camera,
         hasRaycast: true,
         enablePostBloomOnHighGpu: false,
-        swiftshaderMaxDpr: 1.0,
-        swiftshaderMinFrameIntervalMs: 145,
+        swiftshaderMaxDpr: 0.58,
+        swiftshaderMinFrameIntervalMs: 175,
         antialias: true,
         preserveDrawingBuffer: false,
       });

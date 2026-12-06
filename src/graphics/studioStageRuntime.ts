@@ -46,6 +46,31 @@ export interface RenderTierProfile {
 const SOFTWARE_GPU_PATTERN =
   /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|microsoft\s+basic\s+render|virtualbox|vmware|swrast/i;
 
+let cachedSwPreProbe: boolean | null = null;
+
+function probeSoftwareWebGLRenderer(): boolean {
+  if (cachedSwPreProbe !== null) return cachedSwPreProbe;
+  if (typeof document === 'undefined') return false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    const gl =
+      (c.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' }) as WebGL2RenderingContext | null) ||
+      (c.getContext('webgl', { antialias: false, powerPreference: 'high-performance' }) as WebGLRenderingContext | null);
+    if (!gl) {
+      cachedSwPreProbe = true;
+      return true;
+    }
+    const profile = detectRenderTier(gl);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedSwPreProbe = profile.tier === 'balanced-swiftshader';
+    return cachedSwPreProbe;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Detects hardware GPU vs software/SwiftShader WebGL rasterizers so headless
  * Playwright and low-power GPUs automatically pace submissions and cache shadows
@@ -86,10 +111,10 @@ export function detectRenderTier(
       tier: 'balanced-swiftshader',
       rendererString,
       vendorString,
-      maxDpr: 0.85,
+      maxDpr: 0.58,
       shadowMapSize: 512,
       enableBloom: false,
-      minFrameIntervalMs: 110,
+      minFrameIntervalMs: 170,
       shadowAutoUpdate: false,
     };
   }
@@ -460,8 +485,9 @@ export class StudioStageRuntime {
       this.renderer = options.renderer;
       this.ownsRenderer = false;
     } else {
+      const isSwPreProbe = probeSoftwareWebGLRenderer();
       this.renderer = new THREE.WebGLRenderer({
-        antialias: options.antialias ?? true,
+        antialias: isSwPreProbe ? false : (options.antialias ?? true),
         alpha: options.alpha ?? false,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: options.preserveDrawingBuffer ?? false,
@@ -590,7 +616,18 @@ export class StudioStageRuntime {
   }
 
   private readonly handleScrollBurst = (): void => {
-    this.scrollingUntilMs = performance.now() + 240;
+    this.scrollingUntilMs = performance.now() + 260;
+    if (this.activeTier === 'balanced-swiftshader' && this.frameCounter >= 2) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      if (this.swiftshaderTimerId !== null) {
+        window.clearTimeout(this.swiftshaderTimerId);
+        this.swiftshaderTimerId = null;
+      }
+      this.scheduleNextFrame();
+    }
   };
 
   private isIntegratedHardwareGpu(): boolean {
@@ -677,12 +714,15 @@ export class StudioStageRuntime {
   private scheduleNextFrame(): void {
     if (this.isDisposed || this.rafId !== null || this.swiftshaderTimerId !== null) return;
     if (this.activeTier === 'balanced-swiftshader' && this.frameCounter > 0) {
+      const nowMs = performance.now();
+      const scrollWait = nowMs < this.scrollingUntilMs ? Math.ceil(this.scrollingUntilMs - nowMs) + 16 : 0;
+      const waitMs = Math.max(this.swiftshaderMinFrameIntervalMs, scrollWait);
       this.swiftshaderTimerId = window.setTimeout(() => {
         this.swiftshaderTimerId = null;
         if (!this.isDisposed && !this.isDocumentHidden && this.isInViewport && this.rafId === null) {
           this.rafId = requestAnimationFrame(this.tick);
         }
-      }, this.swiftshaderMinFrameIntervalMs);
+      }, waitMs);
       return;
     }
     this.rafId = requestAnimationFrame(this.tick);
@@ -706,7 +746,8 @@ export class StudioStageRuntime {
       const _glW = this.renderer.getContext();
       if (typeof WebGL2RenderingContext !== 'undefined' && _glW instanceof WebGL2RenderingContext) {
         const _st = _glW.clientWaitSync(this.activeFence, 0, 0);
-        if (_st === _glW.TIMEOUT_EXPIRED && nowMs - this.fenceIssuedAtMs <= 220) {
+        const fenceCapMs = this.activeTier === 'balanced-swiftshader' ? 2400 : 180;
+        if (_st === _glW.TIMEOUT_EXPIRED && nowMs - this.fenceIssuedAtMs <= fenceCapMs) {
           this.scheduleNextFrame();
           return;
         }
