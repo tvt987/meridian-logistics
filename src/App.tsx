@@ -1,11 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { CloseIcon, FileTextIcon, MeridianLogo, MoonIcon, SunIcon } from './components/Icons';
 import {
   StudioShortcutLegend,
   type StudioShortcutItem,
 } from './components/StudioShortcutLegend';
-import { SHIPPING_CORRIDORS } from './data/corridors';
-import { I18N } from './data/i18n';
 import {
   probeSameOriginLiveApi,
   resolveInitialApiMode,
@@ -15,22 +22,6 @@ import {
   type BerthSlotLockRecord,
   type BerthSlotLockResponse,
 } from './engines/apiClient';
-import {
-  CONTAINER_SPECS,
-  STUFFING_PRESETS,
-} from './engines/containerPackingEngine';
-import {
-  calculateVietnamCustomsDuty,
-  VIETNAM_HS_PRESETS,
-} from './engines/customsDutyEngine';
-import {
-  countActiveExceptions,
-  createSimulatedAlert,
-  loadStoredExceptions,
-  saveExceptions,
-  updateAlertStatus,
-} from './engines/exceptionEngine';
-import { calculateFreightQuote } from './engines/freight';
 import {
   computeBalancedStowPlan,
   computeVesselStability,
@@ -49,16 +40,7 @@ import {
   extractShortcutEventLike,
   resolveStudioShortcut,
 } from './engines/wave9Studio';
-import {
-  advanceWaybillStage,
-  createBookedWaybill,
-  deleteUserWaybill,
-  loadStoredWaybills,
-  saveWaybills,
-} from './engines/waybillEngine';
 import type {
-  AlertStatus,
-  BookingCustomerForm,
   CargoSkuItem,
   ContainerSpec,
   ContainerTypeId,
@@ -88,6 +70,20 @@ const MaritimeInspectorRail = lazy(() => import('./components/MaritimeInspectorR
 const DeepStudioDrawer = lazy(() => import('./components/DeepStudioDrawer'));
 const TradeDocStudio = lazy(() => import('./components/TradeDocStudio'));
 const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
+
+const DEFAULT_CORRIDOR_ID = 'vn-eu-sea';
+const DEFAULT_DUTY_INPUT: CustomsDutyInput = {
+  presetId: 'electronics-servers',
+  customHsCode: '8471.50.10',
+  regime: 'EVFTA',
+  fobValueUsd: 128000,
+  freightUsd: 4850,
+  insuranceUsd: 598,
+  unitQuantity: 32,
+  vatRatePct: 8,
+  sctRatePct: 0,
+  localClearanceFeesUsd: 340,
+};
 
 const MERIDIAN_SHORTCUT_ITEMS: readonly StudioShortcutItem[] = [
   { keys: '1-5', labelEn: 'Switch Inspector Tabs', labelVi: 'Đổi tab Thanh kiểm định' },
@@ -156,42 +152,22 @@ export function App() {
   // Sea-Lane Disruption & Admiralty Propulsion Speed State
   const [activeRoute, setActiveRoute] = useState<CorridorDisruptionRoute>('nominal-suez');
   const [speedKnots, setSpeedKnots] = useState<number>(18.5);
-  const [selectedCorridorId, setSelectedCorridorId] = useState<string>(
-    SHIPPING_CORRIDORS[0].id,
-  );
+  const [selectedCorridorId, setSelectedCorridorId] = useState<string>(DEFAULT_CORRIDOR_ID);
   const [activeDisruptions, setActiveDisruptions] = useState<DisruptionScenarioId[]>([
     'red-sea-suez',
   ]);
 
-  // 3D Container Stuffing Bin-Packing State
-  const [containerType, setContainerType] = useState<ContainerTypeId>(
-    STUFFING_PRESETS[0].containerType,
-  );
-  const [packingSkus, setPackingSkus] = useState<CargoSkuItem[]>(() =>
-    STUFFING_PRESETS[0].skus.map((s) => ({ ...s })),
-  );
+  // 3D Container Stuffing Bin-Packing State (hydrated lazily when DeepStudioDrawer or TradeDocStudio opens)
+  const [containerType, setContainerType] = useState<ContainerTypeId>('40ft-hc');
+  const [packingSkus, setPackingSkus] = useState<CargoSkuItem[] | null>(null);
 
   // Incoterms 2020 + Vietnam EVFTA / CPTPP / RCEP / ACFTA Customs State
   const [selectedIncoterm, setSelectedIncoterm] = useState<Incoterm2020Code>('CIF');
-  const [dutyInput, setDutyInput] = useState<CustomsDutyInput>(() => {
-    const p = VIETNAM_HS_PRESETS[0];
-    return {
-      presetId: p.id,
-      customHsCode: p.hsCode,
-      regime: 'EVFTA',
-      fobValueUsd: p.defaultFobUsd,
-      freightUsd: p.defaultFreightUsd,
-      insuranceUsd: p.defaultInsuranceUsd,
-      unitQuantity: p.defaultUnits,
-      vatRatePct: p.defaultVatRatePct,
-      sctRatePct: p.defaultSctRatePct,
-      localClearanceFeesUsd: 340,
-    };
-  });
+  const [dutyInput, setDutyInput] = useState<CustomsDutyInput>(() => ({ ...DEFAULT_DUTY_INPUT }));
 
-  // Freight Quote, Waybills, Alerts & Optimistic 409 Berth Slot Lock State
+  // Freight Quote, Waybills, Alerts & Optimistic 409 Berth Slot Lock State (secondary collections hydrated lazily!)
   const [quoteInput, setQuoteInput] = useState<FreightQuoteInput>({
-    corridorId: SHIPPING_CORRIDORS[0].id,
+    corridorId: DEFAULT_CORRIDOR_ID,
     mode: 'sea-fcl-40',
     lengthCm: 120,
     widthCm: 80,
@@ -204,11 +180,11 @@ export function App() {
     cargoInsurance: true,
     reeferMonitoring: false,
   });
-  const [waybills, setWaybills] = useState<WaybillRecord[]>(() => loadStoredWaybills());
-  const [activeWaybillId, setActiveWaybillId] = useState<string>(
-    () => loadStoredWaybills()[0]?.id ?? 'MRD-88412',
-  );
-  const [alerts, setAlerts] = useState<ExceptionAlert[]>(() => loadStoredExceptions());
+  const [waybills, setWaybills] = useState<WaybillRecord[] | null>(null);
+  const [activeWaybillId, setActiveWaybillId] = useState<string>('MRD-88412');
+  const [alerts, setAlerts] = useState<ExceptionAlert[] | null>(null);
+  const [openAlertsCount, setOpenAlertsCount] = useState<number>(5);
+  const [blModalOpen, setBlModalOpen] = useState<boolean>(false);
   const [blModalWaybill, setBlModalWaybill] = useState<WaybillRecord | null>(null);
   const [docTab, setDocTab] = useState<PrintDocTab>('bl');
 
@@ -235,7 +211,8 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (blModalWaybill) {
+        if (blModalOpen) {
+          setBlModalOpen(false);
           setBlModalWaybill(null);
           return;
         }
@@ -268,22 +245,20 @@ export function App() {
       } else if (action.type === 'section') {
         const nextTab = RAIL_TAB_ORDER[action.index - 1];
         if (nextTab) {
-          setRailOpen(true);
-          setActiveTab(nextTab);
+          startTransition(() => {
+            setRailOpen(true);
+            setActiveTab(nextTab);
+          });
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutHelpOpen, blModalWaybill, activeStudio, docsOpen]);
+  }, [shortcutHelpOpen, blModalOpen, activeStudio, docsOpen]);
 
-  const t = I18N[lang];
   const stability = useMemo(() => computeVesselStability(containers), [containers]);
-  const liveQuoteResult = useMemo(() => calculateFreightQuote(quoteInput), [quoteInput]);
-  const liveCustomsResult = useMemo(() => calculateVietnamCustomsDuty(dutyInput), [dutyInput]);
-  const alertCounts = useMemo(() => countActiveExceptions(alerts), [alerts]);
   const activePrintWaybill = useMemo(
-    () => waybills.find((w) => w.id === activeWaybillId) ?? waybills[0],
+    () => (waybills ? (waybills.find((w) => w.id === activeWaybillId) ?? waybills[0] ?? null) : null),
     [waybills, activeWaybillId],
   );
 
@@ -377,13 +352,15 @@ export function App() {
     [apiMode, activeLocks, idempotencyLedger],
   );
 
-  const handleToggleDisruption = (id: DisruptionScenarioId) => {
-    setActiveDisruptions((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
-  };
+  const handleToggleDisruption = useCallback((id: DisruptionScenarioId) => {
+    startTransition(() => {
+      setActiveDisruptions((prev) =>
+        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+      );
+    });
+  }, []);
 
-  const handleApplyRerouteToQuote = (payload: {
+  const handleApplyRerouteToQuote = useCallback((payload: {
     corridorId: string;
     mode: TransportMode;
     cargoWeightKg: number;
@@ -393,20 +370,22 @@ export function App() {
     const packages = Math.max(1, Math.round(payload.cargoVolumeCbm / 1.1));
     const avgPkgWeight = Math.max(1, Math.round(payload.cargoWeightKg / packages));
     const sideCm = Math.max(25, Math.round(Math.cbrt((payload.cargoVolumeCbm / packages) * 1_000_000)));
-    setQuoteInput((prev) => ({
-      ...prev,
-      corridorId: payload.corridorId,
-      mode: payload.mode,
-      lengthCm: sideCm,
-      widthCm: sideCm,
-      heightCm: sideCm,
-      grossWeightKg: avgPkgWeight,
-      packages,
-      declaredValueUsd: payload.cargoValueUsd,
-    }));
-  };
+    startTransition(() => {
+      setQuoteInput((prev) => ({
+        ...prev,
+        corridorId: payload.corridorId,
+        mode: payload.mode,
+        lengthCm: sideCm,
+        widthCm: sideCm,
+        heightCm: sideCm,
+        grossWeightKg: avgPkgWeight,
+        packages,
+        declaredValueUsd: payload.cargoValueUsd,
+      }));
+    });
+  }, []);
 
-  const handleSendContainerLoadToQuote = (payload: {
+  const handleSendContainerLoadToQuote = useCallback((payload: {
     container: ContainerSpec;
     totalWeightKg: number;
     totalVolumeCbm: number;
@@ -423,70 +402,19 @@ export function App() {
         Math.cbrt((payload.totalVolumeCbm / Math.max(1, payload.totalCartons)) * 1_000_000),
       ),
     );
-    setQuoteInput((prev) => ({
-      ...prev,
-      mode: payload.container.linkedQuoteMode,
-      lengthCm: sideCm,
-      widthCm: sideCm,
-      heightCm: sideCm,
-      grossWeightKg: avgPkgWeight,
-      packages: payload.totalCartons,
-      reeferMonitoring: payload.container.isReefer,
-    }));
-  };
-
-  const handleCreateBooking = (
-    input: FreightQuoteInput,
-    form: BookingCustomerForm,
-  ): WaybillRecord => {
-    const quote = calculateFreightQuote(input);
-    const created = createBookedWaybill(
-      input,
-      quote,
-      form,
-      new Set(waybills.map((w) => w.id)),
-    );
-    const updated = [created, ...waybills];
-    setWaybills(updated);
-    saveWaybills(updated);
-    setActiveWaybillId(created.id);
-    return created;
-  };
-
-  const handleAdvanceStage = (waybillId: string) => {
-    setWaybills((prev) => {
-      const updated = advanceWaybillStage(prev, waybillId);
-      saveWaybills(updated);
-      return updated;
+    startTransition(() => {
+      setQuoteInput((prev) => ({
+        ...prev,
+        mode: payload.container.linkedQuoteMode,
+        lengthCm: sideCm,
+        widthCm: sideCm,
+        heightCm: sideCm,
+        grossWeightKg: avgPkgWeight,
+        packages: payload.totalCartons,
+        reeferMonitoring: payload.container.isReefer,
+      }));
     });
-  };
-
-  const handleDeleteUserWaybill = (waybillId: string) => {
-    setWaybills((prev) => {
-      const updated = deleteUserWaybill(prev, waybillId);
-      saveWaybills(updated);
-      if (activeWaybillId === waybillId) {
-        setActiveWaybillId(updated[0]?.id ?? 'MRD-88412');
-      }
-      return updated;
-    });
-  };
-
-  const handleUpdateAlertStatus = (alertId: string, status: AlertStatus) => {
-    setAlerts((prev) => {
-      const updated = updateAlertStatus(prev, alertId, status);
-      saveExceptions(updated);
-      return updated;
-    });
-  };
-
-  const handleSimulateAlert = () => {
-    setAlerts((prev) => {
-      const updated = [createSimulatedAlert(prev), ...prev];
-      saveExceptions(updated);
-      return updated;
-    });
-  };
+  }, []);
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#08111D] text-slate-100 lg:h-screen lg:overflow-hidden">
@@ -533,7 +461,11 @@ export function App() {
               key={nav.id}
               type="button"
               data-testid={`nav-studio-${nav.id}`}
-              onClick={() => setActiveStudio((prev) => (prev === nav.id ? null : nav.id))}
+              onClick={() =>
+                startTransition(() =>
+                  setActiveStudio((prev) => (prev === nav.id ? null : nav.id)),
+                )
+              }
               className={`cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 font-mono-tech text-[11px] font-bold transition-colors ${
                 activeStudio === nav.id
                   ? 'bg-sky-500 text-slate-950'
@@ -550,7 +482,7 @@ export function App() {
           {/* Interactive 4-Doc Engineering Dossier Launcher (Cleanly in 52px Masthead — zero HUD overlap!) */}
           <button
             type="button"
-            onClick={() => setDocsOpen(true)}
+            onClick={() => startTransition(() => setDocsOpen(true))}
             data-testid="project-docs-launcher"
             aria-label={lang === 'vi' ? 'Mở Tài liệu Dự án & Kiến trúc' : 'Open Project Docs & Architecture'}
             className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors ${
@@ -804,7 +736,7 @@ export function App() {
               currency={currency}
               apiMode={apiMode}
               activeTab={activeTab}
-              onSelectTab={setActiveTab}
+              onSelectTab={(tab) => startTransition(() => setActiveTab(tab))}
               stability={stability}
               craneHud={craneHud}
               selectedKind={selectedKind}
@@ -815,31 +747,34 @@ export function App() {
               onResetDeck={handleResetDeck}
               activeRoute={activeRoute}
               onSelectRoute={(r) => {
-                setActiveRoute(r);
-                if (r === 'red-sea-cape' && !activeDisruptions.includes('red-sea-suez')) {
-                  setActiveDisruptions((prev) => [...prev, 'red-sea-suez']);
-                }
+                startTransition(() => {
+                  setActiveRoute(r);
+                  if (r === 'red-sea-cape' && !activeDisruptions.includes('red-sea-suez')) {
+                    setActiveDisruptions((prev) => [...prev, 'red-sea-suez']);
+                  }
+                });
               }}
               speedKnots={speedKnots}
-              onChangeSpeedKnots={setSpeedKnots}
+              onChangeSpeedKnots={(kn) => startTransition(() => setSpeedKnots(kn))}
               activeDisruptions={activeDisruptions}
               onToggleDisruption={handleToggleDisruption}
               dutyInput={dutyInput}
               onChangeDutyInput={setDutyInput}
               selectedIncoterm={selectedIncoterm}
-              onSelectIncoterm={setSelectedIncoterm}
+              onSelectIncoterm={(code) => startTransition(() => setSelectedIncoterm(code))}
               activeLocks={activeLocks}
               idempotencyLedger={idempotencyLedger}
               lastLockReceipt={lastLockReceipt}
               onAcquireBerthLock={handleAcquireBerthLock}
-              onOpenDeepStudio={(studio) => setActiveStudio(studio)}
+              onOpenDeepStudio={(studio) => startTransition(() => setActiveStudio(studio))}
               onOpenPrintBl={() => {
-                if (activePrintWaybill) {
+                startTransition(() => {
                   setDocTab('bl');
                   setBlModalWaybill(activePrintWaybill);
-                }
+                  setBlModalOpen(true);
+                });
               }}
-              openAlertsCount={alertCounts.totalActive}
+              openAlertsCount={openAlertsCount}
             />
           </Suspense>
         )}
@@ -863,15 +798,14 @@ export function App() {
             <DeepStudioDrawer
               activeStudio={activeStudio}
               onClose={() => setActiveStudio(null)}
-              onSwitchStudio={setActiveStudio}
-              t={t}
+              onSwitchStudio={(studio) => startTransition(() => setActiveStudio(studio))}
               lang={lang}
               currency={currency}
               selectedCorridorId={selectedCorridorId}
-              onSelectCorridor={setSelectedCorridorId}
+              onSelectCorridor={(id) => startTransition(() => setSelectedCorridorId(id))}
               activeDisruptions={activeDisruptions}
               onToggleDisruption={handleToggleDisruption}
-              onSetDisruptions={setActiveDisruptions}
+              onSetDisruptions={(ids) => startTransition(() => setActiveDisruptions(ids))}
               containerType={containerType}
               setContainerType={setContainerType}
               packingSkus={packingSkus}
@@ -880,23 +814,20 @@ export function App() {
               setDutyInput={setDutyInput}
               quoteInput={quoteInput}
               setQuoteInput={setQuoteInput}
-              currentQuoteFreightUsd={
-                liveQuoteResult.baseFreightUsd + liveQuoteResult.fuelSurchargeUsd
-              }
-              currentQuoteInsuranceUsd={liveQuoteResult.insuranceUsd}
               waybills={waybills}
+              setWaybills={setWaybills}
               activeWaybillId={activeWaybillId}
               onSelectWaybill={setActiveWaybillId}
-              onCreateBooking={handleCreateBooking}
-              onAdvanceStage={handleAdvanceStage}
-              onDeleteUserWaybill={handleDeleteUserWaybill}
               onOpenPrintDoc={(wb, tab) => {
-                setDocTab(tab);
-                setBlModalWaybill(wb);
+                startTransition(() => {
+                  setDocTab(tab);
+                  setBlModalWaybill(wb);
+                  setBlModalOpen(true);
+                });
               }}
               alerts={alerts}
-              onUpdateAlertStatus={handleUpdateAlertStatus}
-              onSimulateAlert={handleSimulateAlert}
+              setAlerts={setAlerts}
+              onOpenAlertsCountChange={setOpenAlertsCount}
               onApplyRerouteToQuote={handleApplyRerouteToQuote}
               onSendContainerLoadToQuote={handleSendContainerLoadToQuote}
             />
@@ -924,20 +855,23 @@ export function App() {
         </Suspense>
       )}
 
-      {activePrintWaybill && blModalWaybill && (
+      {blModalOpen && (
         <Suspense fallback={null}>
           <TradeDocStudio
-            t={t}
             lang={lang}
             currency={currency}
             printWaybill={activePrintWaybill}
             modalWaybill={blModalWaybill}
+            activeWaybillId={activeWaybillId}
             docTab={docTab}
             setDocTab={setDocTab}
+            containerType={containerType}
             packingSkus={packingSkus}
-            packingContainer={CONTAINER_SPECS[containerType]}
-            customsResult={liveCustomsResult}
-            onCloseModal={() => setBlModalWaybill(null)}
+            dutyInput={dutyInput}
+            onCloseModal={() => {
+              setBlModalOpen(false);
+              setBlModalWaybill(null);
+            }}
           />
         </Suspense>
       )}

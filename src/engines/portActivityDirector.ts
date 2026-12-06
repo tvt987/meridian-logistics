@@ -690,3 +690,231 @@ export function evaluatePortLivingChoreography(
     agvLaneGlow,
   };
 }
+
+/* ============================================================================
+ * WAVE 19C — GUIDED CINEMATIC CAMERA TOUR KINEMATICS
+ * Smoothly glides across:
+ *   1. STS Gantry Cranes -> 2. Panamax Container Vessel
+ *   -> 3. Port Operations Director -> 4. Automated Yard
+ * ============================================================================ */
+
+export type GuidedTourStopId =
+  | 'sts-cranes'
+  | 'panamax-vessel'
+  | 'port-director'
+  | 'automated-yard';
+
+export interface GuidedTourStop {
+  readonly id: GuidedTourStopId;
+  readonly stopNumber: 1 | 2 | 3 | 4;
+  readonly durationSec: number;
+  readonly labelEn: string;
+  readonly labelVi: string;
+  readonly captionEn: string;
+  readonly captionVi: string;
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  readonly orbitSwayAmp: readonly [number, number, number];
+}
+
+export interface GuidedTourState {
+  readonly active: boolean;
+  readonly elapsedSec: number;
+  readonly stopIndex: number;
+  readonly completedLoops: number;
+}
+
+export interface GuidedTourCameraPose {
+  readonly stopId: GuidedTourStopId;
+  readonly stopNumber: 1 | 2 | 3 | 4;
+  readonly stopProgress: number; // 0..1 within current waypoint segment
+  readonly labelEn: string;
+  readonly labelVi: string;
+  readonly captionEn: string;
+  readonly captionVi: string;
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+}
+
+export const GUIDED_TOUR_STOPS: readonly GuidedTourStop[] = [
+  {
+    id: 'sts-cranes',
+    stopNumber: 1,
+    durationSec: 6.5,
+    labelEn: 'STS Gantry Cranes',
+    labelVi: 'Cẩu Bờ STS',
+    captionEn: 'Super-Post-Panamax lattice cranes hoisting 40FT TEU cargo',
+    captionVi: 'Hệ cẩu giàn STS vươn cần bốc xếp container 40FT',
+    position: [22.0, 17.5, -24.0],
+    target: [-6.0, 11.4, -3.5],
+    orbitSwayAmp: [1.6, 0.45, 1.2],
+  },
+  {
+    id: 'panamax-vessel',
+    stopNumber: 2,
+    durationSec: 6.5,
+    labelEn: 'Panamax Container Vessel',
+    labelVi: 'Tàu Container Panamax',
+    captionEn: 'MV Meridian Vanguard (14,000 TEU) with SOLAS GM trim & tug wakes',
+    captionVi: 'Tàu MV Meridian Vanguard 14.000 TEU ổn định SOLAS & tàu lai dắt',
+    position: [27.5, 11.2, -26.5],
+    target: [2.4, 6.0, 1.5],
+    orbitSwayAmp: [1.8, 0.35, 1.5],
+  },
+  {
+    id: 'port-director',
+    stopNumber: 3,
+    durationSec: 6.0,
+    labelEn: 'Port Operations Director',
+    labelVi: 'Chỉ Huy Vận Hành Cảng',
+    captionEn: 'Elevated control balcony commander coordinating berthing & LiDAR audit',
+    captionVi: 'Chỉ huy trên đài quan sát điều phối cập cầu & kiểm kê LiDAR',
+    position: [6.8, 12.6, -21.8],
+    target: [-6.8, 9.7, -15.6],
+    orbitSwayAmp: [0.95, 0.25, 0.75],
+  },
+  {
+    id: 'automated-yard',
+    stopNumber: 4,
+    durationSec: 6.5,
+    labelEn: 'Automated Yard',
+    labelVi: 'Bãi Container Tự Động',
+    captionEn: 'Autonomous AGV prime-movers & yellow RTG stacking blocks',
+    captionVi: 'Đoàn xe tự hành AGV và dàn cẩu bãi RTG tự động hóa',
+    position: [-1.5, 18.2, -37.5],
+    target: [-21.5, 5.8, -9.5],
+    orbitSwayAmp: [1.8, 0.45, 1.4],
+  },
+] as const;
+
+export const GUIDED_TOUR_TOTAL_DURATION_SEC = GUIDED_TOUR_STOPS.reduce(
+  (sum, stop) => sum + stop.durationSec,
+  0,
+);
+
+export function createInitialGuidedTourState(active = false): GuidedTourState {
+  return {
+    active,
+    elapsedSec: 0,
+    stopIndex: 0,
+    completedLoops: 0,
+  };
+}
+
+export function toggleGuidedTour(state: GuidedTourState): GuidedTourState {
+  if (state.active) {
+    return {
+      ...state,
+      active: false,
+    };
+  }
+  return {
+    active: true,
+    elapsedSec: 0,
+    stopIndex: 0,
+    completedLoops: state.completedLoops,
+  };
+}
+
+export function setGuidedTourActive(
+  state: GuidedTourState,
+  active: boolean,
+): GuidedTourState {
+  if (state.active === active) return state;
+  return active
+    ? { active: true, elapsedSec: 0, stopIndex: 0, completedLoops: state.completedLoops }
+    : { ...state, active: false };
+}
+
+function resolveTourStopAtElapsed(elapsedSec: number): {
+  stopIndex: number;
+  localProgress: number;
+} {
+  let cursor = wrapRange(elapsedSec, 0, GUIDED_TOUR_TOTAL_DURATION_SEC);
+  for (let i = 0; i < GUIDED_TOUR_STOPS.length; i++) {
+    const dur = GUIDED_TOUR_STOPS[i].durationSec;
+    if (cursor < dur || i === GUIDED_TOUR_STOPS.length - 1) {
+      return {
+        stopIndex: i,
+        localProgress: clamp(cursor / dur, 0, 1),
+      };
+    }
+    cursor -= dur;
+  }
+  return { stopIndex: 0, localProgress: 0 };
+}
+
+export function stepGuidedTour(
+  state: GuidedTourState,
+  rawDtSec: number,
+): GuidedTourState {
+  if (!state.active) return state;
+  const dt = Number.isFinite(rawDtSec) && rawDtSec > 0 ? Math.min(rawDtSec, 0.05) : 0;
+  if (dt === 0) return state;
+
+  let nextElapsed = state.elapsedSec + dt;
+  let completedLoops = state.completedLoops;
+  while (nextElapsed >= GUIDED_TOUR_TOTAL_DURATION_SEC) {
+    nextElapsed -= GUIDED_TOUR_TOTAL_DURATION_SEC;
+    completedLoops += 1;
+  }
+
+  const { stopIndex } = resolveTourStopAtElapsed(nextElapsed);
+  return {
+    active: true,
+    elapsedSec: nextElapsed,
+    stopIndex,
+    completedLoops,
+  };
+}
+
+/**
+ * Evaluates a silky continuous camera position & lookAt target across all 4 port landmarks.
+ * Uses gentle orbital drift during the showcase dwell (0..0.68) followed by a cubic-eased
+ * transition (0.68..1.0) directly into the next landmark so there are zero camera snaps!
+ */
+export function evaluateGuidedTourCamera(
+  state: GuidedTourState,
+): GuidedTourCameraPose {
+  const { stopIndex, localProgress } = resolveTourStopAtElapsed(state.elapsedSec);
+  const current = GUIDED_TOUR_STOPS[stopIndex];
+  const next = GUIDED_TOUR_STOPS[(stopIndex + 1) % GUIDED_TOUR_STOPS.length];
+
+  // Dwell smoothly with micro-orbit parallax, then glide seamlessly into next landmark
+  const transitionStart = 0.68;
+  const blend =
+    localProgress <= transitionStart
+      ? 0
+      : smoothstep((localProgress - transitionStart) / (1 - transitionStart));
+
+  const dwellPhase = clamp(localProgress / transitionStart, 0, 1);
+  const swaySin = Math.sin(dwellPhase * Math.PI);
+  const swayCos = Math.cos(dwellPhase * Math.PI) * 0.5;
+  const swayWeight = 1 - blend;
+
+  const px =
+    lerp(current.position[0], next.position[0], blend) +
+    current.orbitSwayAmp[0] * swaySin * swayWeight;
+  const py =
+    lerp(current.position[1], next.position[1], blend) +
+    current.orbitSwayAmp[1] * swayCos * swayWeight;
+  const pz =
+    lerp(current.position[2], next.position[2], blend) +
+    current.orbitSwayAmp[2] * swayCos * swayWeight;
+
+  const tx = lerp(current.target[0], next.target[0], blend);
+  const ty = lerp(current.target[1], next.target[1], blend);
+  const tz = lerp(current.target[2], next.target[2], blend);
+
+  return {
+    stopId: current.id,
+    stopNumber: current.stopNumber,
+    stopProgress: localProgress,
+    labelEn: current.labelEn,
+    labelVi: current.labelVi,
+    captionEn: current.captionEn,
+    captionVi: current.captionVi,
+    position: [px, py, pz],
+    target: [tx, ty, tz],
+  };
+}

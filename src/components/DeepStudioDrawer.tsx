@@ -1,6 +1,22 @@
-import { lazy, Suspense, useMemo } from 'react';
-import type { I18nDict } from '../data/i18n';
+import { lazy, startTransition, Suspense, useEffect, useMemo } from 'react';
+import { I18N, type I18nDict } from '../data/i18n';
+import { STUFFING_PRESETS } from '../engines/containerPackingEngine';
+import {
+  countActiveExceptions,
+  createSimulatedAlert,
+  loadStoredExceptions,
+  saveExceptions,
+  updateAlertStatus,
+} from '../engines/exceptionEngine';
+import { calculateFreightQuote } from '../engines/freight';
 import { buildGlobalMapState } from '../engines/maritimeMapEngine';
+import {
+  advanceWaybillStage,
+  createBookedWaybill,
+  deleteUserWaybill,
+  loadStoredWaybills,
+  saveWaybills,
+} from '../engines/waybillEngine';
 import type {
   AlertStatus,
   BookingCustomerForm,
@@ -51,7 +67,7 @@ export interface DeepStudioDrawerProps {
   readonly activeStudio: Exclude<DeepStudioModalId, null>;
   readonly onClose: () => void;
   readonly onSwitchStudio: (studio: Exclude<DeepStudioModalId, null>) => void;
-  readonly t: I18nDict;
+  readonly t?: I18nDict;
   readonly lang: Lang;
   readonly currency: Currency;
   readonly selectedCorridorId: string;
@@ -61,24 +77,20 @@ export interface DeepStudioDrawerProps {
   readonly onSetDisruptions: (ids: DisruptionScenarioId[]) => void;
   readonly containerType: ContainerTypeId;
   readonly setContainerType: React.Dispatch<React.SetStateAction<ContainerTypeId>>;
-  readonly packingSkus: CargoSkuItem[];
-  readonly setPackingSkus: React.Dispatch<React.SetStateAction<CargoSkuItem[]>>;
+  readonly packingSkus: CargoSkuItem[] | null;
+  readonly setPackingSkus: React.Dispatch<React.SetStateAction<CargoSkuItem[] | null>>;
   readonly dutyInput: CustomsDutyInput;
   readonly setDutyInput: React.Dispatch<React.SetStateAction<CustomsDutyInput>>;
   readonly quoteInput: FreightQuoteInput;
   readonly setQuoteInput: React.Dispatch<React.SetStateAction<FreightQuoteInput>>;
-  readonly currentQuoteFreightUsd: number;
-  readonly currentQuoteInsuranceUsd: number;
-  readonly waybills: WaybillRecord[];
+  readonly waybills: WaybillRecord[] | null;
+  readonly setWaybills: React.Dispatch<React.SetStateAction<WaybillRecord[] | null>>;
   readonly activeWaybillId: string;
   readonly onSelectWaybill: (id: string) => void;
-  readonly onCreateBooking: (input: FreightQuoteInput, form: BookingCustomerForm) => WaybillRecord;
-  readonly onAdvanceStage: (id: string) => void;
-  readonly onDeleteUserWaybill: (id: string) => void;
   readonly onOpenPrintDoc: (waybill: WaybillRecord, tab: PrintDocTab) => void;
-  readonly alerts: ExceptionAlert[];
-  readonly onUpdateAlertStatus: (id: string, status: AlertStatus) => void;
-  readonly onSimulateAlert: () => void;
+  readonly alerts: ExceptionAlert[] | null;
+  readonly setAlerts: React.Dispatch<React.SetStateAction<ExceptionAlert[] | null>>;
+  readonly onOpenAlertsCountChange: (count: number) => void;
   readonly onApplyRerouteToQuote: (payload: {
     corridorId: string;
     mode: TransportMode;
@@ -118,7 +130,7 @@ export function DeepStudioDrawer({
   activeStudio,
   onClose,
   onSwitchStudio,
-  t,
+  t: providedT,
   lang,
   currency,
   selectedCorridorId,
@@ -134,27 +146,112 @@ export function DeepStudioDrawer({
   setDutyInput,
   quoteInput,
   setQuoteInput,
-  currentQuoteFreightUsd,
-  currentQuoteInsuranceUsd,
   waybills,
+  setWaybills,
   activeWaybillId,
   onSelectWaybill,
-  onCreateBooking,
-  onAdvanceStage,
-  onDeleteUserWaybill,
   onOpenPrintDoc,
   alerts,
-  onUpdateAlertStatus,
-  onSimulateAlert,
+  setAlerts,
+  onOpenAlertsCountChange,
   onApplyRerouteToQuote,
   onSendContainerLoadToQuote,
 }: DeepStudioDrawerProps) {
+  const t = providedT ?? I18N[lang];
+
+  const resolvedSkus = useMemo(
+    () => packingSkus ?? STUFFING_PRESETS[0].skus.map((s) => ({ ...s })),
+    [packingSkus],
+  );
+  const resolvedWaybills = useMemo(
+    () => waybills ?? loadStoredWaybills(),
+    [waybills],
+  );
+  const resolvedAlerts = useMemo(
+    () => alerts ?? loadStoredExceptions(),
+    [alerts],
+  );
+
+  useEffect(() => {
+    if (waybills === null) setWaybills(resolvedWaybills);
+  }, [waybills, resolvedWaybills, setWaybills]);
+
+  useEffect(() => {
+    if (alerts === null) setAlerts(resolvedAlerts);
+  }, [alerts, resolvedAlerts, setAlerts]);
+
+  useEffect(() => {
+    onOpenAlertsCountChange(countActiveExceptions(resolvedAlerts).totalActive);
+  }, [resolvedAlerts, onOpenAlertsCountChange]);
+
+  const setResolvedSkus: React.Dispatch<React.SetStateAction<CargoSkuItem[]>> = (
+    updater,
+  ) => {
+    setPackingSkus((prev) => {
+      const base = prev ?? STUFFING_PRESETS[0].skus.map((s) => ({ ...s }));
+      return typeof updater === 'function' ? updater(base) : updater;
+    });
+  };
+
+  const liveQuoteResult = useMemo(
+    () => calculateFreightQuote(quoteInput),
+    [quoteInput],
+  );
+  const currentQuoteFreightUsd =
+    liveQuoteResult.baseFreightUsd + liveQuoteResult.fuelSurchargeUsd;
+  const currentQuoteInsuranceUsd = liveQuoteResult.insuranceUsd;
+
+  const handleCreateBooking = (
+    input: FreightQuoteInput,
+    form: BookingCustomerForm,
+  ): WaybillRecord => {
+    const quote = calculateFreightQuote(input);
+    const created = createBookedWaybill(
+      input,
+      quote,
+      form,
+      new Set(resolvedWaybills.map((w) => w.id)),
+    );
+    const updated = [created, ...resolvedWaybills];
+    setWaybills(updated);
+    saveWaybills(updated);
+    onSelectWaybill(created.id);
+    return created;
+  };
+
+  const handleAdvanceStage = (waybillId: string) => {
+    const updated = advanceWaybillStage(resolvedWaybills, waybillId);
+    setWaybills(updated);
+    saveWaybills(updated);
+  };
+
+  const handleDeleteUserWaybill = (waybillId: string) => {
+    const updated = deleteUserWaybill(resolvedWaybills, waybillId);
+    setWaybills(updated);
+    saveWaybills(updated);
+    if (activeWaybillId === waybillId) {
+      onSelectWaybill(updated[0]?.id ?? 'MRD-88412');
+    }
+  };
+
+  const handleUpdateAlertStatus = (alertId: string, status: AlertStatus) => {
+    const updated = updateAlertStatus(resolvedAlerts, alertId, status);
+    setAlerts(updated);
+    saveExceptions(updated);
+  };
+
+  const handleSimulateAlert = () => {
+    const updated = [createSimulatedAlert(resolvedAlerts), ...resolvedAlerts];
+    setAlerts(updated);
+    saveExceptions(updated);
+  };
+
   const mapState = useMemo(
     () => buildGlobalMapState(activeDisruptions),
     [activeDisruptions],
   );
   const activePrintWaybill =
-    waybills.find((w) => w.id === activeWaybillId) ?? waybills[0];
+    resolvedWaybills.find((w) => w.id === activeWaybillId) ?? resolvedWaybills[0];
 
   return (
     <div
@@ -169,7 +266,7 @@ export function DeepStudioDrawer({
               key={item.id}
               type="button"
               data-testid={`studio-switch-${item.id}`}
-              onClick={() => onSwitchStudio(item.id)}
+              onClick={() => startTransition(() => onSwitchStudio(item.id))}
               className={`cursor-pointer rounded-md px-2.5 py-1 font-mono-tech text-[11px] font-bold transition-colors ${
                 activeStudio === item.id
                   ? 'bg-[var(--bg-navy)] text-white'
@@ -237,8 +334,8 @@ export function DeepStudioDrawer({
               lang={lang}
               containerType={containerType}
               setContainerType={setContainerType}
-              skus={packingSkus}
-              setSkus={setPackingSkus}
+              skus={resolvedSkus}
+              setSkus={setResolvedSkus}
               onSendLoadToQuote={(payload) => {
                 onSendContainerLoadToQuote(payload);
                 onSwitchStudio('quote');
@@ -279,7 +376,7 @@ export function DeepStudioDrawer({
               currency={currency}
               quoteInput={quoteInput}
               setQuoteInput={setQuoteInput}
-              onCreateBooking={onCreateBooking}
+              onCreateBooking={handleCreateBooking}
               onTrackWaybill={(id) => {
                 onSelectWaybill(id);
                 onSwitchStudio('vault');
@@ -293,12 +390,12 @@ export function DeepStudioDrawer({
               t={t}
               lang={lang}
               currency={currency}
-              waybills={waybills}
+              waybills={resolvedWaybills}
               activeWaybillId={activeWaybillId}
               onSelectWaybill={onSelectWaybill}
               onPreviewDoc={onOpenPrintDoc}
-              onAdvanceStage={onAdvanceStage}
-              onDeleteUserWaybill={onDeleteUserWaybill}
+              onAdvanceStage={handleAdvanceStage}
+              onDeleteUserWaybill={handleDeleteUserWaybill}
             />
           )}
 
@@ -306,9 +403,9 @@ export function DeepStudioDrawer({
             <ExceptionControlTower
               t={t}
               lang={lang}
-              alerts={alerts}
-              onUpdateStatus={onUpdateAlertStatus}
-              onSimulateAlert={onSimulateAlert}
+              alerts={resolvedAlerts}
+              onUpdateStatus={handleUpdateAlertStatus}
+              onSimulateAlert={handleSimulateAlert}
               onInspectWaybill={(id) => {
                 onSelectWaybill(id);
                 onSwitchStudio('vault');

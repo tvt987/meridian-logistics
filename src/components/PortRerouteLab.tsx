@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import { SHIPPING_CORRIDORS } from '../data/corridors';
 import type { I18nDict } from '../data/i18n';
 import { formatMoney, formatVnd } from '../engines/freight';
@@ -69,43 +69,52 @@ export function PortRerouteLab({
   const [cargoValueUsd, setCargoValueUsd] = useState<number>(180000);
   const [slaDeadlineDays, setSlaDeadlineDays] = useState<number>(24);
 
+  const deferredCorridorId = useDeferredValue(corridorId);
+  const deferredCargoWeightKg = useDeferredValue(cargoWeightKg);
+  const deferredCargoVolumeCbm = useDeferredValue(cargoVolumeCbm);
+  const deferredCargoValueUsd = useDeferredValue(cargoValueUsd);
+  const deferredSlaDeadlineDays = useDeferredValue(slaDeadlineDays);
+  const deferredDisruptions = useDeferredValue(activeDisruptions);
+
   const simulation = useMemo(
     () =>
       simulateCorridorReroute({
-        corridorId,
-        cargoWeightKg,
-        cargoVolumeCbm,
-        cargoValueUsd,
-        slaDeadlineDays,
-        activeDisruptions,
+        corridorId: deferredCorridorId,
+        cargoWeightKg: deferredCargoWeightKg,
+        cargoVolumeCbm: deferredCargoVolumeCbm,
+        cargoValueUsd: deferredCargoValueUsd,
+        slaDeadlineDays: deferredSlaDeadlineDays,
+        activeDisruptions: deferredDisruptions,
       }),
     [
-      corridorId,
-      cargoWeightKg,
-      cargoVolumeCbm,
-      cargoValueUsd,
-      slaDeadlineDays,
-      activeDisruptions,
+      deferredCorridorId,
+      deferredCargoWeightKg,
+      deferredCargoVolumeCbm,
+      deferredCargoValueUsd,
+      deferredSlaDeadlineDays,
+      deferredDisruptions,
     ],
   );
 
   const toggleDisruption = (id: DisruptionScenarioId) => {
-    onToggleDisruption(id);
+    startTransition(() => onToggleDisruption(id));
   };
 
   const applyProfile = (profileId: string) => {
     const profile = REROUTE_CARGO_PROFILES.find((p) => p.id === profileId);
     if (!profile) return;
-    setCorridorId(profile.corridorId);
-    setCargoWeightKg(profile.cargoWeightKg);
-    setCargoVolumeCbm(profile.cargoVolumeCbm);
-    setCargoValueUsd(profile.cargoValueUsd);
-    setSlaDeadlineDays(profile.slaDeadlineDays);
-    if (profile.corridorId === 'vn-us-sea') {
-      onSetDisruptions(['uswc-port-strike', 'cat-lai-congestion']);
-    } else {
-      onSetDisruptions(['red-sea-suez', 'cat-lai-congestion']);
-    }
+    startTransition(() => {
+      setCorridorId(profile.corridorId);
+      setCargoWeightKg(profile.cargoWeightKg);
+      setCargoVolumeCbm(profile.cargoVolumeCbm);
+      setCargoValueUsd(profile.cargoValueUsd);
+      setSlaDeadlineDays(profile.slaDeadlineDays);
+      if (profile.corridorId === 'vn-us-sea') {
+        onSetDisruptions(['uswc-port-strike', 'cat-lai-congestion']);
+      } else {
+        onSetDisruptions(['red-sea-suez', 'cat-lai-congestion']);
+      }
+    });
   };
 
   const maxLeadTime = Math.max(

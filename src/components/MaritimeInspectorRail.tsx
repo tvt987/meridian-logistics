@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   CAI_MEP_BERTH_SLOTS,
   type ApiConnectionMode,
@@ -183,17 +183,22 @@ export function MaritimeInspectorRail({
   const [berthKeySeq, setBerthKeySeq] = useState<number>(101);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
+  const deferredSpeedKnots = useDeferredValue(speedKnots);
+  const deferredActiveRoute = useDeferredValue(activeRoute);
+  const deferredDutyInput = useDeferredValue(dutyInput);
+  const deferredIncoterm = useDeferredValue(selectedIncoterm);
+
   const routePreset = useMemo(
     () =>
-      SEA_LANE_DISRUPTION_ROUTES.find((r) => r.id === activeRoute) ??
+      SEA_LANE_DISRUPTION_ROUTES.find((r) => r.id === deferredActiveRoute) ??
       SEA_LANE_DISRUPTION_ROUTES[0],
-    [activeRoute],
+    [deferredActiveRoute],
   );
 
   const propulsion = useMemo(
     () =>
       computeAdmiraltyPropulsion({
-        speedKnots,
+        speedKnots: deferredSpeedKnots,
         referenceSpeedKnots: 21,
         referenceFuelTonnesPerDay: 112,
         distanceNauticalMiles: routePreset.distanceNm,
@@ -202,29 +207,29 @@ export function MaritimeInspectorRail({
         euEtsCoverageRatio: 0.5,
         dailyDemurrageUsd: 38000,
       }),
-    [speedKnots, routePreset.distanceNm],
+    [deferredSpeedKnots, routePreset.distanceNm],
   );
 
   const baselineSuezPropulsion = useMemo(
     () =>
       computeAdmiraltyPropulsion({
-        speedKnots,
+        speedKnots: deferredSpeedKnots,
         referenceSpeedKnots: 21,
         referenceFuelTonnesPerDay: 112,
         distanceNauticalMiles: SEA_LANE_DISRUPTION_ROUTES[0].distanceNm,
       }),
-    [speedKnots],
+    [deferredSpeedKnots],
   );
 
   const customsResult = useMemo(
-    () => calculateVietnamCustomsDuty(dutyInput),
-    [dutyInput],
+    () => calculateVietnamCustomsDuty(deferredDutyInput),
+    [deferredDutyInput],
   );
 
   const incotermResult = useMemo(
     () =>
       calculateIncotermsAllocation({
-        incoterm: selectedIncoterm,
+        incoterm: deferredIncoterm,
         cargoValueUsd: 128000,
         originInlandUsd: 420,
         exportCustomsUsd: 185,
@@ -235,7 +240,7 @@ export function MaritimeInspectorRail({
         importCustomsUsd: 310,
         destinationDrayageUsd: 680,
       }),
-    [selectedIncoterm, customsResult.appliedDutyRatePct],
+    [deferredIncoterm, customsResult.appliedDutyRatePct],
   );
 
   // Ultra-concise tab labels guaranteeing scrollWidth <= clientWidth in BOTH EN and VI!
@@ -309,7 +314,7 @@ export function MaritimeInspectorRail({
               role="tab"
               aria-selected={active}
               data-testid={`rail-tab-${tab.id}`}
-              onClick={() => onSelectTab(tab.id)}
+              onClick={() => startTransition(() => onSelectTab(tab.id))}
               className={`cursor-pointer truncate rounded-md px-1 py-1.5 text-center font-mono-tech text-[11px] font-bold transition-colors ${
                 active
                   ? 'bg-sky-500 text-slate-950 shadow-sm'

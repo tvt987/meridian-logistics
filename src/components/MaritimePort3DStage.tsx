@@ -41,16 +41,24 @@ import {
   type LivingPortActorsRig,
 } from '../engines/livingPortActors';
 import {
+  createInitialGuidedTourState,
   createInitialPortActivityState,
+  evaluateGuidedTourCamera,
   evaluatePortLivingChoreography,
   getPortActivityPhaseMeta,
+  GUIDED_TOUR_STOPS,
   PORT_ACTIVITY_PHASES,
   selectPortActivityPhase,
+  setGuidedTourActive,
+  stepGuidedTour,
   stepPortActivityDirector,
+  toggleGuidedTour,
   togglePortActivityAutoCycle,
+  type GuidedTourState,
   type PortActivityDirectorState,
   type PortActivityPhaseId,
 } from '../engines/portActivityDirector';
+import { MaritimeHarborFoley } from '../engines/maritimeAudioFoley';
 import {
   buildCaiMepPortWorld,
   createCraneLiftContainerMesh,
@@ -70,6 +78,9 @@ import {
   RefreshIcon,
   ShipIcon,
   TruckIcon,
+  VideoCameraIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
 } from './Icons';
 
 export interface CraneDispatchSignal {
@@ -225,6 +236,9 @@ export function MaritimePort3DStage({
   const [isPaused, setIsPaused] = useState(false);
   const [activePhase, setActivePhase] = useState<PortActivityPhaseId>('vessel-berth');
   const [autoCycle, setAutoCycle] = useState<boolean>(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
+  const [tourActive, setTourActive] = useState<boolean>(false);
+  const [tourStopIndex, setTourStopIndex] = useState<number>(0);
 
   // Mutable live refs consumed cleanly inside StudioStageRuntime rAF (zero re-mounts!)
   const containersRef = useRef<readonly PortContainer[]>(containers);
@@ -237,22 +251,57 @@ export function MaritimePort3DStage({
   const onCranePlacedRef = useRef(onCranePlaced);
   const onCraneHudChangeRef = useRef(onCraneHudChange);
 
-  // Living World Activity Director state & actor rig refs (zero per-frame React re-renders!)
+  // Living World Activity Director, Guided Tour & Procedural Harbor Foley refs (zero per-frame React re-renders!)
   const activityStateRef = useRef<PortActivityDirectorState>(
     createInitialPortActivityState('vessel-berth', true),
   );
+  const tourStateRef = useRef<GuidedTourState>(createInitialGuidedTourState(false));
+  const foleyRef = useRef<MaritimeHarborFoley | null>(null);
   const livingRigRef = useRef<LivingPortActorsRig | null>(null);
 
   const handleSelectLivingPhase = (phaseId: PortActivityPhaseId) => {
     activityStateRef.current = selectPortActivityPhase(activityStateRef.current, phaseId, false);
     setActivePhase(phaseId);
     setAutoCycle(false);
+    if (phaseId === 'vessel-berth') {
+      foleyRef.current?.triggerShipHorn();
+    } else if (phaseId === 'crane-hoist') {
+      foleyRef.current?.triggerGantryHoistChime();
+    }
     runtimeRef.current?.invalidateShadows();
   };
 
   const handleToggleAutoCycle = () => {
     activityStateRef.current = togglePortActivityAutoCycle(activityStateRef.current);
     setAutoCycle(activityStateRef.current.autoCycle);
+  };
+
+  const handleToggleSound = () => {
+    const foley = foleyRef.current;
+    if (!foley) return;
+    const nextEnabled = foley.toggle();
+    setSoundEnabled(nextEnabled);
+    if (nextEnabled) {
+      foley.setSeaState(seaStateRef.current);
+      if (activityStateRef.current.activePhase === 'crane-hoist') {
+        foley.triggerGantryHoistChime();
+      } else {
+        foley.triggerShipHorn();
+      }
+    }
+  };
+
+  const handleToggleTour = () => {
+    const nextState = toggleGuidedTour(tourStateRef.current);
+    tourStateRef.current = nextState;
+    setTourActive(nextState.active);
+    setTourStopIndex(nextState.stopIndex);
+    if (nextState.active) {
+      manualOrbitRef.current = false;
+      const pose = evaluateGuidedTourCamera(nextState);
+      desiredCamPosRef.current.set(pose.position[0], pose.position[1], pose.position[2]);
+      desiredTargetRef.current.set(pose.target[0], pose.target[1], pose.target[2]);
+    }
   };
 
   // Orbit spherical state & preset animation targets (allocated once)
@@ -298,6 +347,11 @@ export function MaritimePort3DStage({
     syncHydrostaticXrayVisuals(world, stability, xrayMode);
   }, [stability, xrayMode]);
 
+  // Sync sea state to opt-in harbor wave wash audio foley
+  useEffect(() => {
+    foleyRef.current?.setSeaState(seaState);
+  }, [seaState]);
+
   // Enqueue animated STS crane dispatch whenever a new dispatchSignal arrives
   useEffect(() => {
     if (!dispatchSignal || dispatchSignal.seq === lastDispatchSeqRef.current) return;
@@ -308,11 +362,16 @@ export function MaritimePort3DStage({
       states[targetCraneIdx],
       dispatchSignal.container,
     );
+    foleyRef.current?.triggerGantryHoistChime();
   }, [dispatchSignal]);
 
-  // Smooth camera preset transition
+  // Smooth camera preset transition (manual preset selection gracefully yields Guided Tour)
   useEffect(() => {
     const pose = getCameraPresetPose(cameraPreset);
+    if (tourStateRef.current.active) {
+      tourStateRef.current = setGuidedTourActive(tourStateRef.current, false);
+      setTourActive(false);
+    }
     manualOrbitRef.current = false;
     desiredCamPosRef.current.set(pose.position[0], pose.position[1], pose.position[2]);
     desiredTargetRef.current.set(pose.target[0], pose.target[1], pose.target[2]);
@@ -326,8 +385,13 @@ export function MaritimePort3DStage({
       if (detail.action === 'toggle-pause') {
         isPausedRef.current = !isPausedRef.current;
         setIsPaused(isPausedRef.current);
+        foleyRef.current?.setStagePaused(isPausedRef.current);
       } else if (detail.action === 'reset-camera') {
         const pose = getCameraPresetPose('quay-overview');
+        if (tourStateRef.current.active) {
+          tourStateRef.current = setGuidedTourActive(tourStateRef.current, false);
+          setTourActive(false);
+        }
         manualOrbitRef.current = false;
         desiredCamPosRef.current.set(pose.position[0], pose.position[1], pose.position[2]);
         desiredTargetRef.current.set(pose.target[0], pose.target[1], pose.target[2]);
@@ -380,9 +444,14 @@ export function MaritimePort3DStage({
     const pmrem = new SkyDiurnalPMREM(runtime.renderer, 'vernal');
     runtime.registry.track(pmrem);
 
+    // Opt-in Procedural Maritime Harbor Foley (strictly muted until user enables Sound)
+    const foley = new MaritimeHarborFoley();
+    foley.setSeaState(seaStateRef.current);
+    foleyRef.current = foley;
+
     const sunLight = new THREE.DirectionalLight('#fff7e6', 3.35);
     sunLight.castShadow = true;
-    const shadowSize = runtime.tierProfile.shadowMapSize; // 512 SW / 2048 GPU
+    const shadowSize = runtime.tierProfile.shadowMapSize; // 512 SW / 1024 GPU
     sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 165;
@@ -413,7 +482,9 @@ export function MaritimePort3DStage({
     };
 
     // Build sculpted Cái Mép port world (4 custom shaders + 18+ PBR maps + 3 lattice STS cranes + 14k-TEU ship)
-    const world = buildCaiMepPortWorld(scene, runtime.registry);
+    const world = buildCaiMepPortWorld(scene, runtime.registry, {
+      isSoftwareTier: runtime.renderTier === 'balanced-swiftshader',
+    });
     worldRef.current = world;
     syncVesselContainerInstances(world, containersRef.current);
     syncHydrostaticXrayVisuals(world, stabilityRef.current, xrayModeRef.current);
@@ -509,6 +580,10 @@ export function MaritimePort3DStage({
           rayOffset.copy(currentCamPosRef.current).sub(orbitTargetRef.current);
           sphericalRef.current.setFromVector3(rayOffset);
           manualOrbitRef.current = true;
+          if (tourStateRef.current.active) {
+            tourStateRef.current = setGuidedTourActive(tourStateRef.current, false);
+            setTourActive(false);
+          }
         }
         sphericalRef.current.theta -= dx * 0.0058;
         sphericalRef.current.phi = Math.max(
@@ -563,6 +638,10 @@ export function MaritimePort3DStage({
         rayOffset.copy(currentCamPosRef.current).sub(orbitTargetRef.current);
         sphericalRef.current.setFromVector3(rayOffset);
         manualOrbitRef.current = true;
+        if (tourStateRef.current.active) {
+          tourStateRef.current = setGuidedTourActive(tourStateRef.current, false);
+          setTourActive(false);
+        }
       }
       sphericalRef.current.radius = Math.max(
         18,
@@ -587,6 +666,7 @@ export function MaritimePort3DStage({
     let lastPmremHourKey = timeOfDayRef.current.toFixed(2);
     let lastStormKey = stormBlend.toFixed(2);
     let lastSyncedPhase: PortActivityPhaseId = activityStateRef.current.activePhase;
+    let lastSyncedTourStop = tourStateRef.current.stopIndex;
     let cachedBaseAtmo = initAtmo;
 
     runtime.start((dt, _elapsedSec, scratch) => {
@@ -599,8 +679,33 @@ export function MaritimePort3DStage({
       if (activityStateRef.current.activePhase !== lastSyncedPhase) {
         lastSyncedPhase = activityStateRef.current.activePhase;
         setActivePhase(lastSyncedPhase);
+        if (lastSyncedPhase === 'vessel-berth') {
+          foley.triggerShipHorn();
+        } else if (lastSyncedPhase === 'crane-hoist') {
+          foley.triggerGantryHoistChime();
+        }
       }
       const livingFrame = evaluatePortLivingChoreography(activityStateRef.current);
+
+      // 0b. Step Wave 19C Guided Cinematic Camera Tour (zero alloc when active!)
+      if (tourStateRef.current.active) {
+        tourStateRef.current = stepGuidedTour(tourStateRef.current, effectiveDt);
+        if (tourStateRef.current.stopIndex !== lastSyncedTourStop) {
+          lastSyncedTourStop = tourStateRef.current.stopIndex;
+          setTourStopIndex(lastSyncedTourStop);
+        }
+        const tourPose = evaluateGuidedTourCamera(tourStateRef.current);
+        desiredCamPosRef.current.set(
+          tourPose.position[0],
+          tourPose.position[1],
+          tourPose.position[2],
+        );
+        desiredTargetRef.current.set(
+          tourPose.target[0],
+          tourPose.target[1],
+          tourPose.target[2],
+        );
+      }
 
       // 1. Atmosphere & Diurnal / Beaufort-8 Storm Update (PMREM only rebuilds when time-of-day moves!)
       const targetStorm = seaStateRef.current === 'storm' ? 1 : 0;
@@ -749,6 +854,8 @@ export function MaritimePort3DStage({
       canvasEl.removeEventListener('pointerup', onPointerUp);
       canvasEl.removeEventListener('pointercancel', onPointerUp);
       canvasEl.removeEventListener('wheel', onWheel);
+      foley.dispose();
+      foleyRef.current = null;
       livingRigRef.current = null;
       worldRef.current = null;
       runtimeRef.current = null;
@@ -757,6 +864,7 @@ export function MaritimePort3DStage({
   }, []);
 
   const activePhaseMeta = getPortActivityPhaseMeta(activePhase);
+  const activeTourStop = GUIDED_TOUR_STOPS[tourStopIndex] ?? GUIDED_TOUR_STOPS[0];
 
   const renderPhaseIcon = (phaseId: PortActivityPhaseId) => {
     if (phaseId === 'vessel-berth') return <ShipIcon className="h-3.5 w-3.5 shrink-0" />;
@@ -821,7 +929,7 @@ export function MaritimePort3DStage({
         )}
       </div>
 
-      {/* Compact Top-Right Live Port Operations Readout Pill (Desktop/Tablet) */}
+      {/* Compact Top-Right Live Port Operations / Guided Tour Readout Pill (Desktop/Tablet) */}
       <div
         data-testid="port-living-status-pill"
         className="pointer-events-none absolute top-3 right-3 z-10 hidden max-w-[380px] items-center gap-2 rounded-lg border border-sky-400/35 px-3 py-1.5 shadow-lg xl:flex"
@@ -829,14 +937,24 @@ export function MaritimePort3DStage({
       >
         <span
           className="h-2 w-2 shrink-0 rounded-full"
-          style={{ backgroundColor: activePhaseMeta.accentHex }}
+          style={{
+            backgroundColor: tourActive ? '#F59E0B' : activePhaseMeta.accentHex,
+          }}
         />
         <div className="min-w-0 leading-tight">
           <div className="truncate font-mono-tech text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
-            0{activePhaseMeta.stepNumber} · {lang === 'vi' ? activePhaseMeta.labelVi : activePhaseMeta.labelEn}
+            {tourActive
+              ? `TOUR 0${activeTourStop.stopNumber}/04 · ${lang === 'vi' ? activeTourStop.labelVi : activeTourStop.labelEn}`
+              : `0${activePhaseMeta.stepNumber} · ${lang === 'vi' ? activePhaseMeta.labelVi : activePhaseMeta.labelEn}`}
           </div>
           <div className="truncate text-[10px] text-slate-200">
-            {lang === 'vi' ? activePhaseMeta.statusVi : activePhaseMeta.statusEn}
+            {tourActive
+              ? lang === 'vi'
+                ? activeTourStop.captionVi
+                : activeTourStop.captionEn
+              : lang === 'vi'
+                ? activePhaseMeta.statusVi
+                : activePhaseMeta.statusEn}
           </div>
         </div>
       </div>
@@ -914,6 +1032,56 @@ export function MaritimePort3DStage({
             <RefreshIcon className="h-3 w-3 shrink-0" />
             <span className="whitespace-nowrap">
               {lang === 'vi' ? 'Tự động' : 'Auto-Cycle'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={tourActive}
+            data-testid="guided-tour-toggle"
+            onClick={handleToggleTour}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
+              tourActive
+                ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-sm'
+                : 'border-slate-700/90 bg-slate-900/90 text-slate-200 hover:border-amber-400/70 hover:text-white'
+            }`}
+          >
+            <VideoCameraIcon className="h-3 w-3 shrink-0" />
+            <span className="whitespace-nowrap">
+              {lang === 'vi'
+                ? tourActive
+                  ? 'Tham quan: BẬT'
+                  : 'Tham quan'
+                : tourActive
+                  ? 'Tour: ON'
+                  : 'Tour'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={soundEnabled}
+            data-testid="harbor-audio-toggle"
+            onClick={handleToggleSound}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
+              soundEnabled
+                ? 'border-cyan-300 bg-cyan-950/90 text-cyan-200 hover:border-cyan-200'
+                : 'border-slate-700/90 bg-slate-900/90 text-slate-300 hover:border-cyan-400/70 hover:text-white'
+            }`}
+          >
+            {soundEnabled ? (
+              <VolumeOnIcon className="h-3 w-3 shrink-0" />
+            ) : (
+              <VolumeOffIcon className="h-3 w-3 shrink-0" />
+            )}
+            <span className="whitespace-nowrap">
+              {lang === 'vi'
+                ? soundEnabled
+                  ? 'Âm thanh: BẬT'
+                  : 'Âm thanh: TẮT'
+                : soundEnabled
+                  ? 'Sound: ON'
+                  : 'Sound: OFF'}
             </span>
           </button>
         </div>

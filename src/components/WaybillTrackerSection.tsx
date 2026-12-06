@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import type { I18nDict } from '../data/i18n';
 import { formatMoney } from '../engines/freight';
 import { filterWaybills, triggerCsvDownload } from '../engines/waybillEngine';
@@ -49,10 +49,11 @@ export function WaybillTrackerSection({
   onDeleteUserWaybill,
 }: WaybillTrackerSectionProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filteredWaybills = useMemo(
-    () => filterWaybills(waybills, searchQuery),
-    [waybills, searchQuery],
+    () => filterWaybills(waybills, deferredSearchQuery),
+    [waybills, deferredSearchQuery],
   );
 
   const activeWaybill = useMemo(() => {

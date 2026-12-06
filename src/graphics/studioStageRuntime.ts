@@ -1,8 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DisposableRegistry } from './proceduralPbrFoundry';
 
 export type RenderTier = 'high-gpu' | 'balanced-swiftshader';
@@ -124,8 +120,8 @@ export function detectRenderTier(
     rendererString,
     vendorString,
     maxDpr: 2,
-    shadowMapSize: 2048,
-    enableBloom: true,
+    shadowMapSize: 1024,
+    enableBloom: false,
     minFrameIntervalMs: 0,
     shadowAutoUpdate: true,
   };
@@ -214,21 +210,37 @@ export interface HalfResBloomOptions {
 }
 
 /**
- * Optional half-resolution (0.5x) selective HDR bloom pipeline for hardware GPUs.
- * Never instantiate on balanced-swiftshader tier (native GLSL glow provides parity).
+ * Strictly lazy-loaded half-resolution (0.5x) selective HDR bloom pipeline for discrete hardware GPUs.
+ * Post-processing passes are dynamically imported ONLY when opted in on discrete GPUs and are
+ * 100% bypassed on SwiftShader / software WebGL renderers (zero T=0 bundle overhead).
  */
-export function createHalfResBloomPipeline(
+export async function loadHalfResBloomPipeline(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
   options: HalfResBloomOptions = {},
-): StagePostProcessor {
+): Promise<StagePostProcessor> {
+  const [
+    { EffectComposer },
+    { RenderPass },
+    { UnrealBloomPass },
+    { OutputPass },
+  ] = await Promise.all([
+    import('three/examples/jsm/postprocessing/EffectComposer.js'),
+    import('three/examples/jsm/postprocessing/RenderPass.js'),
+    import('three/examples/jsm/postprocessing/UnrealBloomPass.js'),
+    import('three/examples/jsm/postprocessing/OutputPass.js'),
+  ]);
+
   const scale = options.resolutionScale ?? 0.5;
   const size = renderer.getSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.max(1, Math.floor(size.x * scale)), Math.max(1, Math.floor(size.y * scale))),
+    new THREE.Vector2(
+      Math.max(1, Math.floor(size.x * scale)),
+      Math.max(1, Math.floor(size.y * scale)),
+    ),
     options.strength ?? 0.28,
     options.radius ?? 0.45,
     options.threshold ?? 1.05,
@@ -520,13 +532,28 @@ export class StudioStageRuntime {
       this.container.appendChild(canvas);
     }
 
-    if (this.activeTier === 'high-gpu' && !this.isIntegratedHardwareGpu() && options.enablePostBloomOnHighGpu === true) {
-      this.postProcessor = createHalfResBloomPipeline(
+    if (
+      this.activeTier === 'high-gpu' &&
+      !this.isIntegratedHardwareGpu() &&
+      options.enablePostBloomOnHighGpu === true
+    ) {
+      void loadHalfResBloomPipeline(
         this.renderer,
         this.scene,
         this.camera,
         options.bloomOptions,
-      );
+      )
+        .then((pipeline) => {
+          if (this.isDisposed) {
+            pipeline.dispose();
+            return;
+          }
+          this.postProcessor = pipeline;
+          this.resize();
+        })
+        .catch(() => {
+          // Gracefully remain on direct WebGLRenderer pass
+        });
     }
 
     this.resize();

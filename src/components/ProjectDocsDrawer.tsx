@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import overviewDoc from '../../docs/01-project-overview.md?raw';
 import userGuideDoc from '../../docs/02-user-guide.md?raw';
 import techArchDoc from '../../docs/03-tech-architecture.md?raw';
@@ -449,7 +449,7 @@ export function ProjectDocsDrawer({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 backdrop-blur-sm sm:p-4"
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2 sm:p-4"
       onClick={(ev) => {
         if (ev.target === ev.currentTarget) {
           onClose();
@@ -574,7 +574,7 @@ export function ProjectDocsDrawer({
                 role="tab"
                 aria-selected={isActive}
                 data-testid={`project-docs-tab-${idx}`}
-                onClick={() => setActiveIdx(idx)}
+                onClick={() => startTransition(() => setActiveIdx(idx))}
                 className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono-tech text-[11px] font-bold transition-colors ${
                   isActive
                     ? 'border-sky-400 bg-sky-500 text-slate-950 shadow-sm'

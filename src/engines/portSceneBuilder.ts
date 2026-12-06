@@ -786,10 +786,16 @@ function buildHarbourTugboat(
  *  - 4 mounted custom GLSL shaders (WaterFresnelGLSL, AtmosphericSkyGLSL, TerrainSplatFogGLSL, VolumetricFieldGLSL)
  *  - >= 16 procedural PBR maps (zero external CDN textures, zero clearcoat, zero PointLights!)
  */
+export interface PortWorldBuildOptions {
+  readonly isSoftwareTier?: boolean;
+}
+
 export function buildCaiMepPortWorld(
   scene: THREE.Scene,
   registry: DisposableRegistry,
+  options: PortWorldBuildOptions = {},
 ): BuiltPortWorld {
+  const isSoftwareTier = options.isSoftwareTier === true;
   const unitBoxGeom = registry.track(new THREE.BoxGeometry(1, 1, 1));
   const quadCableGeom = buildQuadHoistCableGeometry(registry);
 
@@ -1197,7 +1203,7 @@ export function buildCaiMepPortWorld(
     }
   }
   const yardInst = new THREE.InstancedMesh(yardBoxGeom, yardMat, yardPositions.length);
-  yardInst.castShadow = true;
+  yardInst.castShadow = !isSoftwareTier;
   yardInst.receiveShadow = true;
   for (let i = 0; i < yardPositions.length; i++) {
     const yp = yardPositions[i];
