@@ -438,6 +438,9 @@ export class StudioStageRuntime {
   private isDisposed = false;
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
+  private scrollingUntilMs = 0;
+  private activeFence: WebGLSync | null = null;
+  private fenceIssuedAtMs = 0;
 
   public constructor(options: StudioStageRuntimeOptions) {
     this.container = options.container;
@@ -579,6 +582,10 @@ export class StudioStageRuntime {
     return metrics;
   }
 
+  private readonly handleScrollBurst = (): void => {
+    this.scrollingUntilMs = performance.now() + 240;
+  };
+
   private readonly handleVisibilityChange = (): void => {
     if (typeof document === 'undefined') return;
     this.isDocumentHidden = document.hidden;
@@ -592,6 +599,10 @@ export class StudioStageRuntime {
     if (typeof document !== 'undefined') {
       this.isDocumentHidden = document.hidden;
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('wheel', this.handleScrollBurst, { passive: true });
+      window.addEventListener('scroll', this.handleScrollBurst, { passive: true });
     }
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -640,6 +651,24 @@ export class StudioStageRuntime {
       return;
     }
 
+    if (this.frameCounter >= 2 && nowMs < this.scrollingUntilMs) {
+      this.lastTimestampMs = nowMs;
+      this.scheduleNextFrame();
+      return;
+    }
+    if (this.activeFence !== null) {
+      const _glW = this.renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && _glW instanceof WebGL2RenderingContext) {
+        const _st = _glW.clientWaitSync(this.activeFence, 0, 0);
+        if (_st === _glW.TIMEOUT_EXPIRED && nowMs - this.fenceIssuedAtMs <= 220) {
+          this.scheduleNextFrame();
+          return;
+        }
+        _glW.deleteSync(this.activeFence);
+      }
+      this.activeFence = null;
+    }
+
     const workStartMs = performance.now();
     const rawDtMs = nowMs - this.lastTimestampMs;
     this.lastTimestampMs = nowMs;
@@ -653,6 +682,11 @@ export class StudioStageRuntime {
       this.postProcessor.render(dt);
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+    const _glF = this.renderer.getContext();
+    if (typeof WebGL2RenderingContext !== 'undefined' && _glF instanceof WebGL2RenderingContext) {
+      this.activeFence = _glF.fenceSync(_glF.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      this.fenceIssuedAtMs = nowMs;
     }
 
     const workMs = Math.max(0.5, performance.now() - workStartMs);
@@ -703,6 +737,17 @@ export class StudioStageRuntime {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('wheel', this.handleScrollBurst);
+      window.removeEventListener('scroll', this.handleScrollBurst);
+    }
+    if (this.activeFence !== null) {
+      const _glD = this.renderer.getContext();
+      if (typeof WebGL2RenderingContext !== 'undefined' && _glD instanceof WebGL2RenderingContext) {
+        _glD.deleteSync(this.activeFence);
+      }
+      this.activeFence = null;
     }
 
     if (typeof document !== 'undefined') {

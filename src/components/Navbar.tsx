@@ -48,7 +48,7 @@ export function Navbar({
   ];
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-elevated)]/95 backdrop-blur-md">
+    <header className="no-print sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-elevated)]/95">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2.5 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <a

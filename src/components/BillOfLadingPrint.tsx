@@ -720,7 +720,7 @@ export function BillOfLadingPrint({
       {/* Interactive A4 Preview Modal with 3 Trade Document Tabs */}
       {modalWaybill && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label={t.blModalTitle}

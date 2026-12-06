@@ -693,7 +693,7 @@ export function MaritimePort3DStage({
         aria-label="Cai Mep Deep-Water Container Port and 14,000-TEU Vessel 3D Hydrostatics Twin"
       />
 
-      {/* High-Contrast (>= 7:1) Top-Left Telemetry Strip (zero backdrop-blur WebGL readback!) */}
+      {/* High-Contrast (>= 7:1) Top-Left Telemetry Strip (zero WebGL readback!) */}
       <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-wrap items-center gap-1.5 sm:top-3 sm:left-3 sm:gap-2">
         <div
           className="flex items-center gap-1.5 rounded-lg border border-slate-300/25 px-2 py-1 shadow-lg sm:gap-2 sm:px-3 sm:py-1.5"

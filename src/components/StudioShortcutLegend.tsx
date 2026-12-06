@@ -34,7 +34,7 @@ export function StudioShortcutLegend({
           role="dialog"
           aria-label={isVi ? 'Phím tắt điều khiển Studio' : 'Studio Keyboard Shortcuts'}
           data-testid="studio-shortcut-dialog"
-          className="panel-card w-[280px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/96 p-3 shadow-xl backdrop-blur-md"
+          className="panel-card w-[280px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/96 p-3 shadow-xl"
         >
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-1.5">
             <span className="font-mono-tech text-[10px] font-extrabold tracking-[0.12em] uppercase text-[var(--accent-cyan)]">
@@ -75,7 +75,7 @@ export function StudioShortcutLegend({
           aria-expanded={open}
           aria-label={isVi ? 'Mở bảng phím tắt Studio (?)' : 'Toggle Studio Shortcuts (?)'}
           data-testid="studio-shortcut-pill"
-          className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-[var(--text)] shadow-md backdrop-blur-md transition-all hover:border-[var(--accent-cyan)]"
+          className="font-mono-tech inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-[var(--text)] shadow-md transition-all hover:border-[var(--accent-cyan)]"
         >
           <kbd className="rounded bg-[var(--bg-navy)] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
             ?
