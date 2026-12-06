@@ -22,6 +22,7 @@ import {
   getCameraPresetPose,
   getSlotLocalPosition,
   sampleOceanWaveMotion,
+  SHIP_CENTER_X,
   SPREADER_HEIGHT_M,
   stepCraneState,
   VESSEL_BAY_COUNT,
@@ -35,6 +36,22 @@ import {
   type VesselStabilityReport,
 } from '../engines/maritimePort3dEngine';
 import {
+  buildLivingPortActors,
+  updateLivingPortActors,
+  type LivingPortActorsRig,
+} from '../engines/livingPortActors';
+import {
+  createInitialPortActivityState,
+  evaluatePortLivingChoreography,
+  getPortActivityPhaseMeta,
+  PORT_ACTIVITY_PHASES,
+  selectPortActivityPhase,
+  stepPortActivityDirector,
+  togglePortActivityAutoCycle,
+  type PortActivityDirectorState,
+  type PortActivityPhaseId,
+} from '../engines/portActivityDirector';
+import {
   buildCaiMepPortWorld,
   createCraneLiftContainerMesh,
   syncHydrostaticXrayVisuals,
@@ -47,6 +64,13 @@ import {
   type Wave9StageControlDetail,
 } from '../engines/wave9Studio';
 import type { Lang, Theme } from '../types/logistics';
+import {
+  ActivityIcon,
+  ContainerIcon,
+  RefreshIcon,
+  ShipIcon,
+  TruckIcon,
+} from './Icons';
 
 export interface CraneDispatchSignal {
   readonly seq: number;
@@ -199,6 +223,8 @@ export function MaritimePort3DStage({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [hoveredSlot, setHoveredSlot] = useState<HoveredSlotInfo | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [activePhase, setActivePhase] = useState<PortActivityPhaseId>('vessel-berth');
+  const [autoCycle, setAutoCycle] = useState<boolean>(true);
 
   // Mutable live refs consumed cleanly inside StudioStageRuntime rAF (zero re-mounts!)
   const containersRef = useRef<readonly PortContainer[]>(containers);
@@ -210,6 +236,24 @@ export function MaritimePort3DStage({
   const onBayClickRef = useRef(onBayClick);
   const onCranePlacedRef = useRef(onCranePlaced);
   const onCraneHudChangeRef = useRef(onCraneHudChange);
+
+  // Living World Activity Director state & actor rig refs (zero per-frame React re-renders!)
+  const activityStateRef = useRef<PortActivityDirectorState>(
+    createInitialPortActivityState('vessel-berth', true),
+  );
+  const livingRigRef = useRef<LivingPortActorsRig | null>(null);
+
+  const handleSelectLivingPhase = (phaseId: PortActivityPhaseId) => {
+    activityStateRef.current = selectPortActivityPhase(activityStateRef.current, phaseId, false);
+    setActivePhase(phaseId);
+    setAutoCycle(false);
+    runtimeRef.current?.invalidateShadows();
+  };
+
+  const handleToggleAutoCycle = () => {
+    activityStateRef.current = togglePortActivityAutoCycle(activityStateRef.current);
+    setAutoCycle(activityStateRef.current.autoCycle);
+  };
 
   // Orbit spherical state & preset animation targets (allocated once)
   const orbitTargetRef = useRef(new THREE.Vector3(-2.4, 7.6, 1.0));
@@ -374,6 +418,17 @@ export function MaritimePort3DStage({
     syncVesselContainerInstances(world, containersRef.current);
     syncHydrostaticXrayVisuals(world, stabilityRef.current, xrayModeRef.current);
 
+    // Mount Wave 18 Living World & Interactive Actors (Control Balcony Commander + AGV Fleet + LiDAR Quad-Drone + Live STS Hoist)
+    const livingRig = buildLivingPortActors(scene, world, runtime.registry);
+    livingRigRef.current = livingRig;
+    updateLivingPortActors(
+      livingRig,
+      world,
+      evaluatePortLivingChoreography(activityStateRef.current),
+      false,
+      0,
+    );
+
     // Apply initial 09:30 Crisp Maritime Harbor Daylight atmosphere & IBL
     const initAtmo = pmrem.applyToScene(scene, runtime.renderer, timeOfDayRef.current, 'vernal', lightRig);
     updateSkyUniforms(world.skyMat, initAtmo, 0);
@@ -525,19 +580,31 @@ export function MaritimePort3DStage({
     let currentRollRad = 0;
     let currentPitchRad = 0;
     let currentHeaveY = 0;
+    let currentBerthX = 0;
+    let currentBerthZ = 0;
     let simTimeSec = 0;
     let stormBlend = seaStateRef.current === 'storm' ? 1 : 0;
     let lastPmremHourKey = timeOfDayRef.current.toFixed(2);
     let lastStormKey = stormBlend.toFixed(2);
+    let lastSyncedPhase: PortActivityPhaseId = activityStateRef.current.activePhase;
     let cachedBaseAtmo = initAtmo;
 
     runtime.start((dt, _elapsedSec, scratch) => {
-      const effectiveDt = isPausedRef.current ? 0 : dt;
+      const clampedDt = Math.min(0.05, Math.max(0, dt));
+      const effectiveDt = isPausedRef.current ? 0 : clampedDt;
       simTimeSec += effectiveDt;
+
+      // 0. Step Wave 18 Living Port Activity Director (pure choreography engine!)
+      activityStateRef.current = stepPortActivityDirector(activityStateRef.current, effectiveDt);
+      if (activityStateRef.current.activePhase !== lastSyncedPhase) {
+        lastSyncedPhase = activityStateRef.current.activePhase;
+        setActivePhase(lastSyncedPhase);
+      }
+      const livingFrame = evaluatePortLivingChoreography(activityStateRef.current);
 
       // 1. Atmosphere & Diurnal / Beaufort-8 Storm Update (PMREM only rebuilds when time-of-day moves!)
       const targetStorm = seaStateRef.current === 'storm' ? 1 : 0;
-      stormBlend = dampValue(stormBlend, targetStorm, 4.5, dt);
+      stormBlend = dampValue(stormBlend, targetStorm, 4.5, clampedDt);
 
       const hourKey = timeOfDayRef.current.toFixed(2);
       const stormKey = stormBlend.toFixed(2);
@@ -573,7 +640,8 @@ export function MaritimePort3DStage({
       // 2. Harbour Escort Tugboats driving live Kelvin V-wakes in WaterFresnelGLSL
       for (let i = 0; i < 2; i++) {
         const tug = world.tugboats[i];
-        const ang = simTimeSec * tug.angularSpeed + tug.phaseOffset;
+        const escortBoost = i === 0 ? livingFrame.vesselBerth.escortTugBoost : 1.0;
+        const ang = simTimeSec * tug.angularSpeed * (i === 0 ? 1.0 + (escortBoost - 1.0) * 0.35 : 1.0) + tug.phaseOffset;
         const tx = tug.centerX + Math.cos(ang) * tug.baseRadiusX;
         const tz = tug.centerZ + Math.sin(ang) * tug.baseRadiusZ;
         const vx = -Math.sin(ang) * tug.baseRadiusX * tug.angularSpeed;
@@ -585,7 +653,7 @@ export function MaritimePort3DStage({
         TUG_WAKE_BUFFER[i][0] = tx;
         TUG_WAKE_BUFFER[i][1] = tz;
         TUG_WAKE_BUFFER[i][2] = headingRad;
-        TUG_WAKE_BUFFER[i][3] = tug.wakeStrength;
+        TUG_WAKE_BUFFER[i][3] = tug.wakeStrength * escortBoost;
       }
 
       // 3. Update All 4 Custom GLSL Shaders (Zero Alloc!)
@@ -596,7 +664,7 @@ export function MaritimePort3DStage({
         pulseRadius: 3.5 + Math.sin(simTimeSec * 2.2) * 1.4,
       });
 
-      // 4. Physical 1:1 SOLAS Vessel Hydrostatics + Ocean Swell Motion
+      // 4. Physical 1:1 SOLAS Vessel Hydrostatics + Smooth Vessel Berthing Glide
       const wave = sampleOceanWaveMotion(simTimeSec, seaStateRef.current);
       const stab = stabilityRef.current;
       // 1:1 closed-form heel angle in radians drives vessel roll!
@@ -605,26 +673,34 @@ export function MaritimePort3DStage({
       const draftSinkY = -(stab.draftMeters - 10.4) * 0.34;
       const targetHeaveY = draftSinkY + wave.heaveY;
 
-      const damp = dampFactor(4.6, Math.max(dt, 0.016));
+      const damp = dampFactor(4.6, Math.max(clampedDt, 0.016));
       currentRollRad += (targetRollRad - currentRollRad) * damp;
       currentPitchRad += (targetPitchRad - currentPitchRad) * damp;
       currentHeaveY += (targetHeaveY - currentHeaveY) * damp;
+      currentBerthX += (livingFrame.vesselBerth.berthOffsetX - currentBerthX) * damp;
+      currentBerthZ += (livingFrame.vesselBerth.berthOffsetZ - currentBerthZ) * damp;
 
       world.vesselGroup.rotation.z = currentRollRad;
       world.vesselGroup.rotation.x = currentPitchRad;
-      world.vesselGroup.position.y = currentHeaveY;
+      world.vesselGroup.position.set(SHIP_CENTER_X + currentBerthX, currentHeaveY, currentBerthZ);
       world.radarBar.rotation.y += effectiveDt * 2.4;
 
-      // 5. Step Articulated Lattice STS Cranes (STS-01 & STS-02 user-driven + STS-03 automated aft cycle)
+      // 5. Step Articulated Lattice STS Cranes (STS-01 & STS-02 user-driven + Living Port Choreography)
       const cs = craneStatesRef.current;
       for (let i = 0; i < 2; i++) {
         const res = stepCraneState(cs[i], effectiveDt);
         cs[i] = res.nextState;
-        syncCraneRigMeshes(world.cranes[i], cs[i], world);
+        if (i === 1 || cs[0].phase !== 'IDLE' || cs[0].activeJob !== null || cs[0].queue.length > 0) {
+          syncCraneRigMeshes(world.cranes[i], cs[i], world);
+        }
         if (res.placedContainer) {
           onCranePlacedRef.current(res.placedContainer);
         }
       }
+
+      const crane0ManualBusy =
+        cs[0].phase !== 'IDLE' || cs[0].activeJob !== null || cs[0].queue.length > 0;
+      updateLivingPortActors(livingRig, world, livingFrame, crane0ManualBusy, effectiveDt);
 
       // STS-03 smooth autonomous quay-to-stern patrol cycle (keeps all 3 lattice cranes visibly alive!)
       const crane2 = world.cranes[2];
@@ -658,10 +734,10 @@ export function MaritimePort3DStage({
       // 6. Smooth Exponential Camera Damping
       if (manualOrbitRef.current) {
         scratch.vec3A.setFromSpherical(sphericalRef.current).add(orbitTargetRef.current);
-        dampVector3(currentCamPosRef.current, scratch.vec3A, 8.0, Math.max(dt, 0.016));
+        dampVector3(currentCamPosRef.current, scratch.vec3A, 8.0, Math.max(clampedDt, 0.016));
       } else {
-        dampVector3(currentCamPosRef.current, desiredCamPosRef.current, 4.6, Math.max(dt, 0.016));
-        dampVector3(orbitTargetRef.current, desiredTargetRef.current, 4.6, Math.max(dt, 0.016));
+        dampVector3(currentCamPosRef.current, desiredCamPosRef.current, 4.6, Math.max(clampedDt, 0.016));
+        dampVector3(orbitTargetRef.current, desiredTargetRef.current, 4.6, Math.max(clampedDt, 0.016));
       }
       camera.position.copy(currentCamPosRef.current);
       camera.lookAt(orbitTargetRef.current);
@@ -673,11 +749,21 @@ export function MaritimePort3DStage({
       canvasEl.removeEventListener('pointerup', onPointerUp);
       canvasEl.removeEventListener('pointercancel', onPointerUp);
       canvasEl.removeEventListener('wheel', onWheel);
+      livingRigRef.current = null;
       worldRef.current = null;
       runtimeRef.current = null;
       runtime.dispose();
     };
   }, []);
+
+  const activePhaseMeta = getPortActivityPhaseMeta(activePhase);
+
+  const renderPhaseIcon = (phaseId: PortActivityPhaseId) => {
+    if (phaseId === 'vessel-berth') return <ShipIcon className="h-3.5 w-3.5 shrink-0" />;
+    if (phaseId === 'crane-hoist') return <ContainerIcon className="h-3.5 w-3.5 shrink-0" />;
+    if (phaseId === 'agv-dispatch') return <TruckIcon className="h-3.5 w-3.5 shrink-0" />;
+    return <ActivityIcon className="h-3.5 w-3.5 shrink-0" />;
+  };
 
   const verdictTone =
     stability.verdict === 'CRITICAL'
@@ -735,10 +821,30 @@ export function MaritimePort3DStage({
         )}
       </div>
 
-      {/* Hover-Only Precision Bay Callout Pin (Zero Permanent Label Soup!) */}
+      {/* Compact Top-Right Live Port Operations Readout Pill (Desktop/Tablet) */}
+      <div
+        data-testid="port-living-status-pill"
+        className="pointer-events-none absolute top-3 right-3 z-10 hidden max-w-[380px] items-center gap-2 rounded-lg border border-sky-400/35 px-3 py-1.5 shadow-lg xl:flex"
+        style={{ backgroundColor: 'rgba(11, 22, 40, 0.88)' }}
+      >
+        <span
+          className="h-2 w-2 shrink-0 rounded-full"
+          style={{ backgroundColor: activePhaseMeta.accentHex }}
+        />
+        <div className="min-w-0 leading-tight">
+          <div className="truncate font-mono-tech text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+            0{activePhaseMeta.stepNumber} · {lang === 'vi' ? activePhaseMeta.labelVi : activePhaseMeta.labelEn}
+          </div>
+          <div className="truncate text-[10px] text-slate-200">
+            {lang === 'vi' ? activePhaseMeta.statusVi : activePhaseMeta.statusEn}
+          </div>
+        </div>
+      </div>
+
+      {/* Hover-Only Precision Bay Callout Pin (Cleared cleanly above Living Operations Bar!) */}
       {hoveredSlot && (
         <div
-          className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg border border-sky-400/55 px-3 py-1.5 font-mono-tech text-[11px] font-bold text-sky-50 shadow-lg"
+          className="pointer-events-none absolute bottom-16 left-3 z-10 rounded-lg border border-sky-400/55 px-3 py-1.5 font-mono-tech text-[11px] font-bold text-sky-50 shadow-lg"
           style={{ backgroundColor: 'rgba(11, 22, 40, 0.92)' }}
         >
           {BAY_CODES[hoveredSlot.bay]} · {COL_CODES[hoveredSlot.col]} ·{' '}
@@ -748,6 +854,70 @@ export function MaritimePort3DStage({
             : `Click to Dispatch STS Crane (${selectedKind.toUpperCase()})`}
         </div>
       )}
+
+      {/* Wave 18 Compact Port Living Operations Bar (4 Interactive Choreography Phases + Auto-Cycle) */}
+      <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex justify-center sm:inset-x-3 sm:bottom-3">
+        <div
+          role="toolbar"
+          aria-label={lang === 'vi' ? 'Điều phối hoạt động cảng trực tiếp' : 'Port Living Operations Director'}
+          data-testid="port-living-operations-bar"
+          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-300/25 px-1.5 py-1 shadow-xl sm:gap-1.5 sm:px-2 sm:py-1.5"
+          style={{ backgroundColor: 'rgba(11, 22, 40, 0.90)' }}
+        >
+          {PORT_ACTIVITY_PHASES.map((phase) => {
+            const isActive = activePhase === phase.id;
+            const label = lang === 'vi' ? phase.labelVi : phase.labelEn;
+            return (
+              <button
+                key={phase.id}
+                type="button"
+                aria-pressed={isActive}
+                data-testid={`living-phase-${phase.id}`}
+                onClick={() => handleSelectLivingPhase(phase.id)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                  isActive
+                    ? 'border-sky-300 bg-sky-400 text-slate-950 shadow-sm'
+                    : 'border-slate-700/90 bg-slate-900/90 text-slate-100 hover:border-sky-400/70 hover:text-white'
+                }`}
+              >
+                <span
+                  className={`hidden font-mono-tech text-[9px] font-extrabold sm:inline ${
+                    isActive ? 'text-slate-900' : 'text-sky-400'
+                  }`}
+                >
+                  0{phase.stepNumber}
+                </span>
+                {renderPhaseIcon(phase.id)}
+                <span className="whitespace-nowrap">{label}</span>
+              </button>
+            );
+          })}
+
+          <div className="mx-0.5 hidden h-4 w-px bg-slate-600/70 sm:block" aria-hidden="true" />
+
+          <button
+            type="button"
+            aria-pressed={autoCycle}
+            data-testid="living-auto-cycle-toggle"
+            onClick={handleToggleAutoCycle}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-tech text-[10px] font-bold transition-colors sm:px-2.5 sm:py-1 sm:text-[11px] ${
+              autoCycle
+                ? 'border-emerald-400/70 bg-emerald-950/90 text-emerald-200 hover:border-emerald-300'
+                : 'border-slate-700/90 bg-slate-900/90 text-slate-300 hover:border-slate-500 hover:text-white'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                autoCycle ? 'bg-emerald-400' : 'bg-slate-500'
+              }`}
+            />
+            <RefreshIcon className="h-3 w-3 shrink-0" />
+            <span className="whitespace-nowrap">
+              {lang === 'vi' ? 'Tự động' : 'Auto-Cycle'}
+            </span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

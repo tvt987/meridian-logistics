@@ -1112,11 +1112,10 @@ export function buildCaiMepPortWorld(
   // 5b. Autonomous Prime-Mover Container Trucks on the Concrete Quay Apron!
   // -------------------------------------------------------------------------
   const truckSpecs: ReadonlyArray<{ x: number; z: number; heading: 1 | -1; containerColor: string | null }> = [
-    { x: -8.9, z: -22.5, heading: 1, containerColor: '#1A65A3' },
-    { x: -12.7, z: -12.4, heading: 1, containerColor: '#C8421B' },
-    { x: -8.9, z: 17.8, heading: -1, containerColor: '#146C53' },
-    { x: -18.2, z: -2.0, heading: 1, containerColor: '#C97A16' },
-    { x: -18.2, z: 24.5, heading: -1, containerColor: null },
+    { x: -8.9, z: -27.5, heading: 1, containerColor: '#1A65A3' },
+    { x: -8.9, z: 23.5, heading: -1, containerColor: '#146C53' },
+    { x: -29.7, z: -22.5, heading: 1, containerColor: '#C97A16' },
+    { x: -29.7, z: 16.5, heading: -1, containerColor: '#C8421B' },
   ];
   const truckBoxGeom = registry.track(
     new THREE.BoxGeometry(CONTAINER_WIDTH_M * 0.94, CONTAINER_HEIGHT_M * 0.94, CONTAINER_LENGTH_M * 0.96),
