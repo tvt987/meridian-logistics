@@ -441,6 +441,7 @@ export function MaritimePort3DStage({
       canvasEl.setPointerCapture(e.pointerId);
     };
 
+    let lastHoverRaycastMs = 0;
     const onPointerMove = (e: PointerEvent) => {
       if (isDragging) {
         const dx = e.clientX - lastPtrX;
@@ -462,6 +463,9 @@ export function MaritimePort3DStage({
         return;
       }
 
+      const _nowH = performance.now();
+      if (_nowH - lastHoverRaycastMs < 45) return;
+      lastHoverRaycastMs = _nowH;
       const slot = pickHoveredSlot(e.clientX, e.clientY);
       if (slot) {
         const lp = getSlotLocalPosition(slot.bay, slot.col, slot.tier);
@@ -512,7 +516,7 @@ export function MaritimePort3DStage({
     };
 
     canvasEl.addEventListener('pointerdown', onPointerDown);
-    canvasEl.addEventListener('pointermove', onPointerMove);
+    canvasEl.addEventListener('pointermove', onPointerMove, { passive: true });
     canvasEl.addEventListener('pointerup', onPointerUp);
     canvasEl.addEventListener('pointercancel', onPointerUp);
     canvasEl.addEventListener('wheel', onWheel, { passive: false });
