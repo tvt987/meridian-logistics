@@ -132,12 +132,12 @@ export function App() {
   const [activeStudio, setActiveStudio] = useState<DeepStudioModalId>(null);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
-  // 3D Deep-Water Port & SOLAS Hydrostatics State (Default: 16:45 Cái Mép Maritime Golden Hour!)
+  // 3D Deep-Water Port & SOLAS Hydrostatics State (Default: 09:30 Crisp Maritime Harbor Morning!)
   const [containers, setContainers] = useState<PortContainer[]>(() =>
     createInitialPortContainers(),
   );
   const [selectedKind, setSelectedKind] = useState<PortContainerKind>('dry-40');
-  const [timeOfDayHours, setTimeOfDayHours] = useState<number>(16.75);
+  const [timeOfDayHours, setTimeOfDayHours] = useState<number>(9.5);
   const [seaState, setSeaState] = useState<SeaStateMode>('calm');
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('quay-overview');
   const [xrayMode, setXrayMode] = useState<boolean>(false);
@@ -677,12 +677,47 @@ export function App() {
               })}
             </div>
 
-            {/* Diurnal Golden Hour <-> Night Scrubber + Storm Toggle */}
-            <div className="flex items-center gap-2">
+            {/* Instant Morning / Golden / Night Lighting Toggles + Diurnal Scrubber + Storm Toggle */}
+            <div className="flex items-center gap-1.5">
+              <div className="hidden items-center rounded-md border border-slate-700 bg-slate-900 p-0.5 xl:flex">
+                {(
+                  [
+                    { id: 'morning', hour: 9.5, en: 'AM', vi: 'Sáng' },
+                    { id: 'golden', hour: 17.25, en: 'Gold', vi: 'Hoàng hôn' },
+                    { id: 'night', hour: 20.5, en: 'Night', vi: 'Đêm' },
+                  ] as const
+                ).map((preset) => {
+                  const isActive =
+                    seaState === 'calm' && Math.abs(timeOfDayHours - preset.hour) < 1.25;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`lighting-preset-${preset.id}`}
+                      onClick={() => {
+                        setTimeOfDayHours(preset.hour);
+                        if (seaState === 'storm') setSeaState('calm');
+                      }}
+                      className={`cursor-pointer whitespace-nowrap rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-bold transition-colors ${
+                        isActive
+                          ? preset.id === 'morning'
+                            ? 'bg-sky-400 text-slate-950'
+                            : preset.id === 'golden'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-indigo-400 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {lang === 'vi' ? preset.vi : preset.en}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2 py-1">
                 <span
                   data-testid="diurnal-hour-label"
-                  className="font-mono-tech text-[10px] font-bold text-amber-300"
+                  className="font-mono-tech text-[10px] font-bold text-sky-300"
                 >
                   {formatHourLabel(timeOfDayHours)}
                 </span>
@@ -698,7 +733,7 @@ export function App() {
                     setTimeOfDayHours(Number(e.target.value));
                     if (seaState === 'storm') setSeaState('calm');
                   }}
-                  className="w-20 accent-amber-400 sm:w-24"
+                  className="w-16 accent-sky-400 sm:w-20"
                 />
               </div>
 

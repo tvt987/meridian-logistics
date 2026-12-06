@@ -187,7 +187,7 @@ export const PORT_CONTAINER_SPECS: Record<PortContainerKind, PortContainerSpec> 
     weightTonnes: 26.5,
     tareTonnes: 3.7,
     cargoTonnes: 22.8,
-    palette: ['#1D4ED8', '#C2410C', '#0F4C81', '#B45309'] as const,
+    palette: ['#1A65A3', '#C8421B', '#146C53', '#C97A16', '#1F4172'] as const,
     accentHex: '#38BDF8',
     reeferTempC: null,
     imoClass: null,

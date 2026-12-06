@@ -182,7 +182,7 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    vec3 N = normalize(vec3(-waveGrad.x * 0.38 * distAtten, 1.0, -waveGrad.y * 0.38 * distAtten));
+    vec3 N = normalize(vec3(-waveGrad.x * 0.62 * distAtten, 1.0, -waveGrad.y * 0.62 * distAtten));
     float NdotV = max(dot(N, V), 0.001);
 
     // Grazing Schlick Fresnel (F0 = 0.02 for seawater)
@@ -198,12 +198,12 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
       vec2 hd = vec2(abs(rel.x) - localHalfW, abs(rel.y) - uHullBounds.w);
       hullSdf = length(max(hd, 0.0)) + min(max(hd.x, hd.y), 0.0);
     }
-    float hullShadowMask = smoothstep(1.2, 11.0, max(hullSdf, 0.0));
+    float hullShadowMask = smoothstep(1.0, 10.5, max(hullSdf, 0.0));
 
     // Sky reflection gradient matched 1:1 with AtmosphericSkyGLSL
     vec3 R = reflect(-V, N);
     float rY = clamp(R.y, 0.0, 1.0);
-    vec3 skyRefl = mix(uHorizonColor, uZenithColor, pow(rY, 0.56));
+    vec3 skyRefl = mix(uHorizonColor, uZenithColor, pow(rY, 0.48));
 
     // Analytic vertical vessel / STS crane / superstructure reflection lobes uReflectors[12]
     vec3 skylineRefl = vec3(0.0);
@@ -215,60 +215,67 @@ export const WATER_FRESNEL_FRAGMENT_SHADER = /* glsl */ `
       float fwd = dot(toRef, viewDirXZ);
       if (fwd > 0.8) {
         float lat = abs(toRef.x * (-viewDirXZ.y) + toRef.y * viewDirXZ.x);
-        float wobble = (N.x * 4.8 + N.z * 3.6) * (0.4 + fwd * 0.014);
+        float wobble = (N.x * 5.2 + N.z * 4.0) * (0.4 + fwd * 0.014);
         float width = max(ref.z, 1.5) * (1.0 + fwd * 0.005);
         float horizLobe = exp(-pow((lat + wobble) / width, 2.0));
-        float streakRange = max(ref.w * 26.0, 10.0);
-        float vertLobe = exp(-fwd / streakRange) * smoothstep(0.0, 3.5, fwd);
-        float shimmer = 0.68 + 0.32 * sin(vWorldPos.z * 0.85 + vWorldPos.x * 0.45 + uTime * 2.1 + float(i));
-        skylineRefl += uReflectorColors[i] * horizLobe * vertLobe * shimmer * (0.48 + 0.72 * uNightFactor);
+        float streakRange = max(ref.w * 24.0, 10.0);
+        float vertLobe = exp(-fwd / streakRange) * smoothstep(0.0, 3.2, fwd);
+        float shimmer = 0.72 + 0.28 * sin(vWorldPos.z * 0.9 + vWorldPos.x * 0.5 + uTime * 2.2 + float(i));
+        skylineRefl += uReflectorColors[i] * horizLobe * vertLobe * shimmer * (0.28 + 0.74 * uNightFactor);
       }
     }
     skylineRefl *= hullShadowMask;
 
-    // Water body absorption + subtle marine hull contact shadow AO
+    // Deep cerulean-teal harbor water body + subsurface wave crest scatter + quay & hull waterline AO
     float quayDist = abs(vWorldPos.x - uShorelineX);
-    float shallowMask = 1.0 - smoothstep(0.0, max(uShorelineWidth * 4.2, 2.0), quayDist);
-    vec3 waterBody = mix(uWaterDeepColor, uWaterShallowColor, shallowMask * 0.62 + (1.0 - fresnel) * 0.22);
-    waterBody *= mix(0.74, 1.0, smoothstep(0.0, 4.2, max(hullSdf, 0.0)));
-
-    // GGX sun & moon specular glitter path (single-pass HDR sparkle)
+    float shallowMask = 1.0 - smoothstep(0.0, max(uShorelineWidth * 5.2, 2.5), quayDist);
     vec3 sunDir = normalize(uSunDirection);
     float sunVis = smoothstep(-0.04, 0.06, sunDir.y) * (1.0 - uStormChop * 0.55);
-    float sunTight = ggxSpecular(N, V, sunDir, 0.045 + uStormChop * 0.05);
-    float sunBroad = ggxSpecular(N, V, sunDir, 0.17 + uStormChop * 0.08);
-    vec3 sunGlitter = uSunColor * (sunTight * 1.55 + sunBroad * 0.58) * sunVis * uSpecularGlitter;
+    float crestScatter = smoothstep(-0.05, 0.38, hC) * (0.45 + 0.55 * (1.0 - fresnel)) * sunVis;
+    vec3 waterBody = mix(uWaterDeepColor, uWaterShallowColor, clamp(shallowMask * 0.68 + crestScatter * 0.42 + (1.0 - fresnel) * 0.24, 0.0, 1.0));
+    // Crisp dark wet-concrete waterline AO right along the seawall & vessel hull contact belt
+    float quayAo = mix(0.46, 1.0, smoothstep(0.0, 2.4, quayDist));
+    float hullAo = mix(0.54, 1.0, smoothstep(0.0, 3.8, max(hullSdf, 0.0)));
+    waterBody *= quayAo * hullAo;
+
+    // GGX sun & moon specular glitter path (crisp sunlit harbor ripple sparkles!)
+    float sunTight = ggxSpecular(N, V, sunDir, 0.032 + uStormChop * 0.045);
+    float sunBroad = ggxSpecular(N, V, sunDir, 0.13 + uStormChop * 0.07);
+    vec3 sunGlitter = uSunColor * (sunTight * 2.25 + sunBroad * 0.72) * sunVis * uSpecularGlitter;
 
     vec3 moonDir = normalize(uMoonDirection);
     float moonTight = ggxSpecular(N, V, moonDir, 0.055);
     float moonBroad = ggxSpecular(N, V, moonDir, 0.18);
     vec3 moonGlitter = uMoonColor * (moonTight * 0.95 + moonBroad * 0.35) * uNightFactor * 0.9;
 
-    // Quay bulkhead shoreline foam + curved tapered hull waterline wash + crisp Beaufort-8 whitecaps + Kelvin wakes
-    float quayBand = 1.0 - smoothstep(0.0, 1.15 + uStormChop * 0.75, quayDist);
-    float quayFoam = quayBand * smoothstep(0.46, 0.82, lacyMask) * 0.48;
+    // Concrete quay bulkhead shoreline foam + curved tapered hull waterline wash + crisp Beaufort-8 whitecaps + Kelvin wakes
+    float quayBand = 1.0 - smoothstep(0.0, 1.45 + uStormChop * 0.85, quayDist);
+    float quayCore = 1.0 - smoothstep(0.0, 0.45, quayDist);
+    float quayFoam = clamp(quayCore * 0.58 + quayBand * smoothstep(0.36, 0.78, lacyMask) * 0.68, 0.0, 0.88);
 
     float hullFoam = 0.0;
     if (uHullBounds.z > 0.5) {
-      float hullBand = (1.0 - smoothstep(0.0, 0.92 + uStormChop * 0.85, max(hullSdf, 0.0)))
-                     * smoothstep(-0.35, 0.08, hullSdf);
-      float wisp = smoothstep(0.45, 0.84, lacyMask);
-      hullFoam = hullBand * wisp * (0.34 + uStormChop * 0.34);
+      float hullBand = (1.0 - smoothstep(0.0, 1.25 + uStormChop * 0.9, max(hullSdf, 0.0)))
+                     * smoothstep(-0.35, 0.06, hullSdf);
+      float hullEdge = (1.0 - smoothstep(0.0, 0.38, max(hullSdf, 0.0))) * smoothstep(-0.3, 0.04, hullSdf);
+      float wisp = smoothstep(0.38, 0.80, lacyMask);
+      hullFoam = clamp(hullEdge * 0.52 + hullBand * wisp * (0.48 + uStormChop * 0.36), 0.0, 0.88);
     }
 
-    // Crisp wind-whipped Beaufort-8 storm wave-crest whitecaps (reuses lacyMask — zero extra noise!)
-    float whitecap = smoothstep(0.56, 0.88, hC * 0.68 + lacyMask * 0.52) * uStormChop * 0.56;
+    // Crisp wind-whipped wave-crest whitecaps (subtle harbor wind-flecks in daylight, dramatic in Beaufort-8 storm)
+    float whitecap = smoothstep(0.56, 0.86, hC * 0.68 + lacyMask * 0.52) * (0.08 + uStormChop * 0.58);
 
-    float totalFoam = clamp(max(max(quayFoam, hullFoam), max(wakeFoam * (0.52 + lacyMask * 0.48), whitecap)), 0.0, 0.85);
-    vec3 foamColor = mix(uHorizonColor * 0.48 + vec3(0.48), vec3(0.94, 0.96, 0.98), 0.56 - 0.30 * uNightFactor);
+    float totalFoam = clamp(max(max(quayFoam, hullFoam), max(wakeFoam * (0.64 + lacyMask * 0.36), whitecap)), 0.0, 0.92);
+    vec3 foamColor = mix(uHorizonColor * 0.25 + vec3(0.72), vec3(0.97, 0.99, 1.0), 0.72 - 0.35 * uNightFactor);
 
-    vec3 color = mix(waterBody, skyRefl, clamp(fresnel * 1.10, 0.08, 0.95));
-    color += skylineRefl * (0.38 + 0.62 * fresnel);
+    // Keep rich cerulean-teal ocean hue dominant while blending crisp sky reflections at grazing angles
+    vec3 color = mix(waterBody, skyRefl, clamp(fresnel * 0.76, 0.05, 0.70));
+    color += skylineRefl * (0.30 + 0.52 * fresnel);
     color += sunGlitter + moonGlitter;
     color = mix(color, foamColor, totalFoam);
 
     // Horizon-matched atmospheric distance blend (eliminates fog horizon seams 100%)
-    float fogFactor = 1.0 - exp(-pow(vDistToCam * uFogDensity, 1.45));
+    float fogFactor = 1.0 - exp(-pow(vDistToCam * uFogDensity, 1.52));
     color = mix(color, uHorizonColor, clamp(fogFactor, 0.0, 1.0));
 
     gl_FragColor = vec4(color, 1.0);
@@ -324,17 +331,17 @@ export function createWaterFresnelMaterial(options: WaterFresnelOptions = {}): T
       uWaveScale: { value: options.waveScale ?? 0.22 },
       uWaveSpeed: { value: options.waveSpeed ?? 1.0 },
       uStormChop: { value: 0.0 },
-      uSunDirection: { value: new THREE.Vector3(-0.85, 0.24, -0.45).normalize() },
-      uSunColor: { value: new THREE.Color('#ffb464') },
+      uSunDirection: { value: new THREE.Vector3(0.64, 0.75, 0.14).normalize() },
+      uSunColor: { value: new THREE.Color('#fff7e6') },
       uMoonDirection: { value: new THREE.Vector3(0.55, 0.56, 0.62).normalize() },
       uMoonColor: { value: new THREE.Color('#9bb8eb') },
       uNightFactor: { value: 0.0 },
-      uHorizonColor: { value: new THREE.Color('#f39c55') },
-      uZenithColor: { value: new THREE.Color('#23345e') },
-      uWaterDeepColor: { value: new THREE.Color('#10243b') },
-      uWaterShallowColor: { value: new THREE.Color('#2b495f') },
-      uSpecularGlitter: { value: 1.1 },
-      uFogDensity: { value: 0.00054 },
+      uHorizonColor: { value: new THREE.Color('#cde9fb') },
+      uZenithColor: { value: new THREE.Color('#1154b8') },
+      uWaterDeepColor: { value: new THREE.Color('#063f63') },
+      uWaterShallowColor: { value: new THREE.Color('#0e7c96') },
+      uSpecularGlitter: { value: 0.95 },
+      uFogDensity: { value: 0.00032 },
       uShorelineZ: { value: options.shorelineZ ?? 0.0 },
       uShorelineX: { value: options.shorelineX ?? -5.2 },
       uShorelineWidth: { value: options.shorelineWidth ?? 2.8 },
@@ -530,17 +537,17 @@ export function createAtmosphericSkyMaterial(cloudCoverage = 0.62): THREE.Shader
     fragmentShader: ATMOSPHERIC_SKY_FRAGMENT_SHADER,
     uniforms: {
       uTime: { value: 0 },
-      uSunDirection: { value: new THREE.Vector3(-0.85, 0.24, -0.45).normalize() },
-      uSunColor: { value: new THREE.Color('#ffb464') },
+      uSunDirection: { value: new THREE.Vector3(0.64, 0.75, 0.14).normalize() },
+      uSunColor: { value: new THREE.Color('#fff7e6') },
       uMoonDirection: { value: new THREE.Vector3(0.55, 0.56, 0.62).normalize() },
-      uZenithColor: { value: new THREE.Color('#23345e') },
-      uMidSkyColor: { value: new THREE.Color('#7d566d') },
-      uHorizonColor: { value: new THREE.Color('#f39c55') },
-      uCloudTint: { value: new THREE.Color('#ffc184') },
+      uZenithColor: { value: new THREE.Color('#1154b8') },
+      uMidSkyColor: { value: new THREE.Color('#4498e8') },
+      uHorizonColor: { value: new THREE.Color('#cde9fb') },
+      uCloudTint: { value: new THREE.Color('#ffffff') },
       uCityGlowColor: { value: new THREE.Color('#ff9d52') },
-      uCityGlowIntensity: { value: 0.15 },
+      uCityGlowIntensity: { value: 0.0 },
       uStarVisibility: { value: 0.0 },
-      uGoldenFactor: { value: 0.9 },
+      uGoldenFactor: { value: 0.0 },
       uCloudCoverage: { value: cloudCoverage },
     },
   });

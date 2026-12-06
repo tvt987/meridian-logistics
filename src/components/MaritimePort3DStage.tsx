@@ -336,7 +336,7 @@ export function MaritimePort3DStage({
     const pmrem = new SkyDiurnalPMREM(runtime.renderer, 'vernal');
     runtime.registry.track(pmrem);
 
-    const sunLight = new THREE.DirectionalLight('#ffb464', 2.95);
+    const sunLight = new THREE.DirectionalLight('#fff7e6', 3.35);
     sunLight.castShadow = true;
     const shadowSize = runtime.tierProfile.shadowMapSize; // 512 SW / 2048 GPU
     sunLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -354,10 +354,10 @@ export function MaritimePort3DStage({
     moonLight.castShadow = false;
     scene.add(moonLight);
 
-    const hemiLight = new THREE.HemisphereLight('#c49888', '#3c4a5c', 0.85);
+    const hemiLight = new THREE.HemisphereLight('#aed6fa', '#4a5f70', 1.04);
     scene.add(hemiLight);
 
-    const fog = new THREE.FogExp2('#f39c55', 0.00054);
+    const fog = new THREE.FogExp2('#b6ddf7', 0.0003);
     scene.fog = fog;
 
     const lightRig = {
@@ -368,13 +368,13 @@ export function MaritimePort3DStage({
       sunDistance: 92,
     };
 
-    // Build sculpted Cái Mép port world (4 custom shaders + 12+ PBR maps + 3 lattice STS cranes + 14k-TEU ship)
+    // Build sculpted Cái Mép port world (4 custom shaders + 18+ PBR maps + 3 lattice STS cranes + 14k-TEU ship)
     const world = buildCaiMepPortWorld(scene, runtime.registry);
     worldRef.current = world;
     syncVesselContainerInstances(world, containersRef.current);
     syncHydrostaticXrayVisuals(world, stabilityRef.current, xrayModeRef.current);
 
-    // Apply initial 16:45 Golden Hour atmosphere & IBL
+    // Apply initial 09:30 Crisp Maritime Harbor Daylight atmosphere & IBL
     const initAtmo = pmrem.applyToScene(scene, runtime.renderer, timeOfDayRef.current, 'vernal', lightRig);
     updateSkyUniforms(world.skyMat, initAtmo, 0);
     updateWaterUniforms(world.waterMat, initAtmo, 0, undefined, 0);
@@ -563,10 +563,11 @@ export function MaritimePort3DStage({
         fog.density = activeAtmo.fogDensity;
         scene.environmentIntensity = activeAtmo.envIntensity;
         runtime.renderer.toneMappingExposure = activeAtmo.exposure;
-        world.skyMat.uniforms.uCloudCoverage.value = 0.54 + stormBlend * 0.42;
-        const emissiveBoost = 0.25 + activeAtmo.nightFactor * 1.4 + stormBlend * 0.55;
-        world.nightEmissiveMats[0].emissiveIntensity = emissiveBoost * 0.65;
-        world.nightEmissiveMats[1].emissiveIntensity = emissiveBoost * 1.1;
+        world.skyMat.uniforms.uCloudCoverage.value = 0.5 + stormBlend * 0.44;
+        world.nightEmissiveMats[0].emissiveIntensity =
+          0.03 + activeAtmo.nightFactor * 0.92 + stormBlend * 0.22;
+        world.nightEmissiveMats[1].emissiveIntensity =
+          0.55 + activeAtmo.nightFactor * 1.45 + stormBlend * 0.55;
       }
 
       // 2. Harbour Escort Tugboats driving live Kelvin V-wakes in WaterFresnelGLSL

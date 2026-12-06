@@ -51,12 +51,12 @@ export const TERRAIN_SPLAT_FOG_FRAGMENT_SHADER = /* glsl */ `
     float curv = splat.b;
     float moisture = splat.a;
 
-    // Mekong Estuary / Can Gio Coastal Headland biome palette
-    vec3 tidalSand = vec3(0.42, 0.37, 0.30);
-    vec3 mangroveForest = vec3(0.11, 0.24, 0.14);
-    vec3 uplandCanopy = vec3(0.17, 0.31, 0.16);
-    vec3 lateriteRidge = vec3(0.36, 0.28, 0.21);
-    vec3 graniteCliff = vec3(0.30, 0.31, 0.33);
+    // Mekong Estuary / Can Gio Coastal Headland biome palette (crisp lush coastal greenery)
+    vec3 tidalSand = vec3(0.56, 0.53, 0.44);
+    vec3 mangroveForest = vec3(0.10, 0.30, 0.17);
+    vec3 uplandCanopy = vec3(0.16, 0.38, 0.20);
+    vec3 lateriteRidge = vec3(0.34, 0.35, 0.28);
+    vec3 graniteCliff = vec3(0.32, 0.36, 0.40);
 
     // Blend by elevation, moisture, and steepness
     float shoreMask = 1.0 - smoothstep(0.02, 0.16, elev);
@@ -272,11 +272,11 @@ export function buildEstuaryHeadlandTerrain(
     fragmentShader: TERRAIN_SPLAT_FOG_FRAGMENT_SHADER,
     uniforms: {
       uSplatMap: { value: splatTexture },
-      uSunDirection: { value: new THREE.Vector3(-0.85, 0.24, -0.45).normalize() },
-      uSunColor: { value: new THREE.Color('#ffb464') },
-      uAmbientSkyColor: { value: new THREE.Color('#c49888') },
-      uHorizonColor: { value: new THREE.Color('#f39c55') },
-      uFogDensity: { value: 0.00054 },
+      uSunDirection: { value: new THREE.Vector3(0.64, 0.75, 0.14).normalize() },
+      uSunColor: { value: new THREE.Color('#fff7e6') },
+      uAmbientSkyColor: { value: new THREE.Color('#aed6fa') },
+      uHorizonColor: { value: new THREE.Color('#cde9fb') },
+      uFogDensity: { value: 0.00032 },
       uNightFactor: { value: 0.0 },
       uContourStrength: { value: 0.25 },
     },

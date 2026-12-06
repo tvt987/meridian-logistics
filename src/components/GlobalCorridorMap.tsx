@@ -112,13 +112,6 @@ export function GlobalCorridorMap({
               <stop offset="65%" stopColor="#D97706" stopOpacity="0.16" />
               <stop offset="100%" stopColor="#D97706" stopOpacity="0" />
             </radialGradient>
-            <filter id="laneSignalGlow" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="2.1" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
 
           {/* Nautical Latitude / Longitude Graticule */}

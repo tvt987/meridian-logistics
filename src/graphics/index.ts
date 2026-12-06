@@ -130,5 +130,8 @@ export {
   createMarineHullLiveryTexture,
   createMarineSteelPbr,
   createBridgeSuperstructureTexture,
+  createHazardStripeTexture,
+  createQuayApronTexture,
+  createWakeFoamTexture,
   type CorrugatedSteelPbr,
 } from './maritimePbrTextures';
