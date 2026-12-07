@@ -1,36 +1,42 @@
 import * as THREE from 'three';
-import { DisposableRegistry } from '../graphics';
+import { createHazardStripeTexture, DisposableRegistry } from '../graphics';
 import {
   CONTAINER_HEIGHT_M,
   CONTAINER_LENGTH_M,
   CONTAINER_WIDTH_M,
   CRANE_BOOM_Y,
   QUAY_DECK_Y,
+  QUAY_EDGE_X,
   SPREADER_HEIGHT_M,
 } from './maritimePort3dEngine';
 import type { BuiltPortWorld } from './portSceneBuilder';
 import {
   AGV_LANE_PRIMARY_X,
+  AGV_LANE_YARD_X,
+  OCR_PORTAL_X,
+  OCR_PORTAL_Z,
   type PortLivingChoreographyFrame,
 } from './portActivityDirector';
 
-export interface LivingCommanderRig {
+export interface LivingOcrPortalRig {
   readonly root: THREE.Group;
-  readonly torsoGroup: THREE.Group;
-  readonly headGroup: THREE.Group;
-  readonly leftArmPivot: THREE.Group;
-  readonly leftForearmPivot: THREE.Group;
-  readonly rightArmPivot: THREE.Group;
-  readonly rightForearmPivot: THREE.Group;
-  readonly tabletScreenMat: THREE.MeshStandardMaterial;
-  readonly consoleGlowMat: THREE.MeshStandardMaterial;
+  readonly laserCurtainMat: THREE.MeshBasicMaterial;
+  readonly sweepBarMesh: THREE.Mesh;
+  readonly sweepBarMat: THREE.MeshBasicMaterial;
+  readonly weighbridgeLedMat: THREE.MeshStandardMaterial;
+  readonly gateSignalMat: THREE.MeshStandardMaterial;
+  readonly signboardMat: THREE.MeshStandardMaterial;
   readonly beaconMat: THREE.MeshStandardMaterial;
-  readonly roofBeaconMesh: THREE.Mesh;
+  readonly berthLaserMat: THREE.MeshBasicMaterial;
+  readonly radarPodMeshes: THREE.Mesh[];
 }
 
-export interface LivingAgvRig {
+export interface LivingStraddleAgvRig {
   readonly root: THREE.Group;
-  readonly wheels: THREE.Group[];
+  readonly wheelsInst: THREE.InstancedMesh;
+  readonly wheelOffsets: readonly [number, number, number][];
+  readonly spreaderGroup: THREE.Group;
+  readonly hoistCablesMesh: THREE.Mesh;
   readonly cargoContainer: THREE.Group;
   readonly lightbarMat: THREE.MeshStandardMaterial;
   readonly beaconMat: THREE.MeshStandardMaterial;
@@ -49,14 +55,19 @@ export interface LivingDroneRig {
 
 export interface LivingPortActorsRig {
   readonly root: THREE.Group;
-  readonly balconyGroup: THREE.Group;
-  readonly commander: LivingCommanderRig;
-  readonly berthLaserMat: THREE.MeshBasicMaterial;
+  readonly ocrPortal: LivingOcrPortalRig;
   readonly heroHoistContainer: THREE.Group;
   readonly heroHoistGlowMat: THREE.MeshStandardMaterial;
-  readonly agvs: readonly [LivingAgvRig, LivingAgvRig, LivingAgvRig];
+  readonly straddles: readonly [LivingStraddleAgvRig, LivingStraddleAgvRig];
   readonly agvLaneGuideMat: THREE.MeshStandardMaterial;
   readonly drone: LivingDroneRig;
+}
+
+interface StrutEntry {
+  p1: [number, number, number];
+  p2: [number, number, number];
+  thicknessX: number;
+  thicknessZ: number;
 }
 
 // Pre-allocated scratch helpers (zero per-frame allocations!)
@@ -64,76 +75,94 @@ const SCRATCH_MAT4 = new THREE.Matrix4();
 const SCRATCH_POS = new THREE.Vector3();
 const SCRATCH_QUAT = new THREE.Quaternion();
 const SCRATCH_SCALE = new THREE.Vector3();
+const SCRATCH_UP = new THREE.Vector3(0, 1, 0);
+const SCRATCH_DIR = new THREE.Vector3();
+const SCRATCH_EULER = new THREE.Euler();
+const SCRATCH_COLOR = new THREE.Color();
+const GATE_SCAN_COLOR = new THREE.Color('#22D3EE');
+const GATE_CLEAR_COLOR = new THREE.Color('#10B981');
 
-function createDispatchConsoleTexture(registry: DisposableRegistry): THREE.CanvasTexture {
+function buildInstancedStruts(
+  entries: readonly StrutEntry[],
+  unitBoxGeom: THREE.BoxGeometry,
+  material: THREE.Material,
+  castShadow: boolean,
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(unitBoxGeom, material, Math.max(1, entries.length));
+  inst.castShadow = castShadow;
+  inst.receiveShadow = true;
+
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    p1.set(e.p1[0], e.p1[1], e.p1[2]);
+    p2.set(e.p2[0], e.p2[1], e.p2[2]);
+    SCRATCH_DIR.subVectors(p2, p1);
+    const len = Math.max(0.04, SCRATCH_DIR.length());
+    SCRATCH_POS.copy(p1).add(p2).multiplyScalar(0.5);
+    SCRATCH_DIR.divideScalar(len);
+    SCRATCH_QUAT.setFromUnitVectors(SCRATCH_UP, SCRATCH_DIR);
+    SCRATCH_SCALE.set(e.thicknessX, len, e.thicknessZ);
+    SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+    inst.setMatrixAt(i, SCRATCH_MAT4);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  return inst;
+}
+
+function createOcrSignboardTexture(registry: DisposableRegistry): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 256;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#061526';
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillRect(0, 0, 512, 160);
 
-    // Subtle telemetry grid
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+    // Subtle precision telemetry grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
     ctx.lineWidth = 1;
     for (let x = 0; x <= 512; x += 32) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
+      ctx.lineTo(x, 160);
       ctx.stroke();
     }
-    for (let y = 0; y <= 256; y += 32) {
+    for (let y = 0; y <= 160; y += 32) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(512, y);
       ctx.stroke();
     }
 
-    // Header bar
+    // Top cyan accent banner
     ctx.fillStyle = '#0EA5E9';
-    ctx.fillRect(14, 14, 484, 28);
+    ctx.fillRect(12, 12, 488, 32);
     ctx.fillStyle = '#041220';
+    ctx.font = 'bold 19px monospace';
+    ctx.fillText('VNCMT OCR-04  |  CUSTOMS & WEIGHBRIDGE', 24, 34);
+
+    // Middle ISO 6346 container OCR readout
+    ctx.fillStyle = '#E0F2FE';
+    ctx.font = 'bold 26px monospace';
+    ctx.fillText('ISO: MRDU-401884  40HC', 24, 86);
+
+    // Verified VGM green pill
+    ctx.fillStyle = '#10B981';
+    ctx.fillRect(368, 60, 128, 34);
+    ctx.fillStyle = '#041220';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('VGM CLEAR', 382, 83);
+
+    // Bottom load-cell weighbridge bar + barcode ticks
+    ctx.fillStyle = '#22D3EE';
     ctx.font = 'bold 16px monospace';
-    ctx.fillText('VNCMT CM-04  LIVE PORT DISPATCH  STS / AGV / LIDAR', 24, 34);
-
-    // Left panel: vessel container bay map
-    ctx.strokeStyle = '#38BDF8';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(18, 56, 210, 180);
-    const colors = ['#38BDF8', '#10B981', '#F59E0B', '#E2E8F0'];
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 6; c++) {
-        ctx.fillStyle = colors[(r * 3 + c) % colors.length];
-        ctx.fillRect(28 + c * 31, 70 + r * 28, 25, 20);
-      }
+    ctx.fillText('AXLE SCALE: 28.4T  |  OPTICAL LASER LOCK', 24, 132);
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = i % 3 === 0 ? '#10B981' : '#38BDF8';
+      ctx.fillRect(396 + i * 7, 114, 4, 24);
     }
-
-    // Right panel: radar & crane telemetry sine wave
-    ctx.strokeStyle = '#22D3EE';
-    ctx.strokeRect(244, 56, 250, 180);
-    ctx.beginPath();
-    ctx.strokeStyle = '#10B981';
-    ctx.lineWidth = 3;
-    for (let i = 0; i <= 40; i++) {
-      const px = 258 + i * 5.5;
-      const py = 148 + Math.sin(i * 0.45) * 42 * Math.cos(i * 0.14);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-
-    // Radar sweep circles
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(432, 118, 34, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(432, 118, 18, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(260, 206, 218, 14);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -143,459 +172,32 @@ function createDispatchConsoleTexture(registry: DisposableRegistry): THREE.Canva
 }
 
 /**
- * Builds an expressive, proportionally sculpted 3D Human Port Operations Commander:
- * - Strictly open, bright front face (+Z): hair dome tilted cleanly backward, white hard hat
- *   perched cleanly above the forehead, distinct 3D eyes (sclera + dark iris + white catchlight),
- *   arched eyebrows, nose, warm smiling mouth, and radio comms headset.
- * - High-visibility lime-yellow safety vest with reflective bands over navy uniform shirt.
- * - Articulated head, torso, shoulders, forearms, and illuminated manifest tablet.
+ * Builds the Automated Optical-OCR Customs & Weighbridge Portal straddling the primary
+ * container apron corridor (`x = -10.8, z = -17.2`) with twin architectural steel columns,
+ * yellow/black hazard collision bumpers, dual-sided digital OCR matrix signboards, embedded
+ * weighbridge load-cell deck, flashing cyan laser scan curtains, animated horizontal sweep bar,
+ * and dockside berth-alignment rangefinder lasers!
  */
-function buildPortCommander(registry: DisposableRegistry): LivingCommanderRig {
-  const root = new THREE.Group();
-  root.name = 'PORT_OPERATIONS_COMMANDER';
-
-  // Materials (Zero PointLights — subtle balanced emissive keeps face & vest bright!)
-  const skinMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#F2C9A8',
-      emissive: '#59331C',
-      emissiveIntensity: 0.18,
-      roughness: 0.56,
-      metalness: 0.02,
-    }),
-  );
-  const hairMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#221A17',
-      roughness: 0.82,
-      metalness: 0.04,
-    }),
-  );
-  const hardHatMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#F8FAFC',
-      emissive: '#CBD5E1',
-      emissiveIntensity: 0.12,
-      roughness: 0.28,
-      metalness: 0.14,
-    }),
-  );
-  const hatStripeMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#0EA5E9',
-      emissive: '#38BDF8',
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-    }),
-  );
-  const vestMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#D4F52C',
-      emissive: '#9AB810',
-      emissiveIntensity: 0.26,
-      roughness: 0.45,
-      metalness: 0.06,
-    }),
-  );
-  const reflectiveMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#F8FAFC',
-      emissive: '#E2E8F0',
-      emissiveIntensity: 0.42,
-      roughness: 0.22,
-      metalness: 0.45,
-    }),
-  );
-  const uniformNavyMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#173657',
-      roughness: 0.62,
-      metalness: 0.08,
-    }),
-  );
-  const trouserMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#112236',
-      roughness: 0.72,
-      metalness: 0.06,
-    }),
-  );
-  const bootMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#0F172A',
-      roughness: 0.65,
-      metalness: 0.18,
-    }),
-  );
-  const scleraMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#FFFFFF',
-      emissive: '#F1F5F9',
-      emissiveIntensity: 0.22,
-      roughness: 0.2,
-    }),
-  );
-  const irisMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#0F172A',
-      roughness: 0.18,
-      metalness: 0.1,
-    }),
-  );
-  const catchlightMat = registry.track(
-    new THREE.MeshBasicMaterial({ color: '#FFFFFF' }),
-  );
-  const lipMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#B56358',
-      roughness: 0.55,
-    }),
-  );
-  const headsetMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#1E293B',
-      roughness: 0.35,
-      metalness: 0.58,
-    }),
-  );
-  const tabletBodyMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#0F172A',
-      roughness: 0.32,
-      metalness: 0.6,
-    }),
-  );
-  const tabletScreenMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#38BDF8',
-      emissive: '#22D3EE',
-      emissiveIntensity: 0.75,
-      roughness: 0.18,
-    }),
-  );
-  const consoleGlowMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#22D3EE',
-      emissive: '#0EA5E9',
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-    }),
-  );
-  const beaconMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#F59E0B',
-      emissive: '#F59E0B',
-      emissiveIntensity: 1.2,
-      roughness: 0.22,
-    }),
-  );
-
-  // Lower body: legs & boots grounded squarely at y = 0
-  const legGeom = registry.track(new THREE.CapsuleGeometry(0.11, 0.72, 6, 10));
-  const bootGeom = registry.track(new THREE.BoxGeometry(0.2, 0.14, 0.32));
-  for (const sx of [-0.15, 0.15]) {
-    const leg = new THREE.Mesh(legGeom, trouserMat);
-    leg.position.set(sx, 0.52, 0);
-    root.add(leg);
-
-    const boot = new THREE.Mesh(bootGeom, bootMat);
-    boot.position.set(sx, 0.07, 0.04);
-    root.add(boot);
-  }
-
-  // Pelvis & Belt
-  const pelvis = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.52, 0.22, 0.3)),
-    trouserMat,
-  );
-  pelvis.position.set(0, 0.96, 0);
-  root.add(pelvis);
-
-  // Articulated Torso Group (breathing & lean)
-  const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 1.04, 0);
-  root.add(torsoGroup);
-
-  // Navy shirt inner torso + High-Vis Safety Vest shell
-  const shirtChest = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.56, 0.68, 0.32)),
-    uniformNavyMat,
-  );
-  shirtChest.position.set(0, 0.36, 0);
-  torsoGroup.add(shirtChest);
-
-  const safetyVest = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.60, 0.62, 0.35)),
-    vestMat,
-  );
-  safetyVest.position.set(0, 0.34, 0.005);
-  torsoGroup.add(safetyVest);
-
-  // Crisp silver-white horizontal & vertical reflective vest stripes
-  const stripeHGeom = registry.track(new THREE.BoxGeometry(0.62, 0.065, 0.37));
-  for (const sy of [0.16, 0.34]) {
-    const sh = new THREE.Mesh(stripeHGeom, reflectiveMat);
-    sh.position.set(0, sy, 0.005);
-    torsoGroup.add(sh);
-  }
-  const stripeVGeom = registry.track(new THREE.BoxGeometry(0.065, 0.58, 0.37));
-  for (const sx of [-0.17, 0.17]) {
-    const sv = new THREE.Mesh(stripeVGeom, reflectiveMat);
-    sv.position.set(sx, 0.36, 0.005);
-    torsoGroup.add(sv);
-  }
-
-  // Radio clipped to chest vest
-  const chestRadio = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.08, 0.14, 0.06)),
-    headsetMat,
-  );
-  chestRadio.position.set(0.18, 0.52, 0.20);
-  torsoGroup.add(chestRadio);
-
-  // Neck
-  const neck = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.095, 0.11, 0.18, 12)),
-    skinMat,
-  );
-  neck.position.set(0, 0.76, 0.01);
-  torsoGroup.add(neck);
-
-  // Articulated Head Group (open, bright, expressive +Z front face!)
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.02, 0.02);
-  torsoGroup.add(headGroup);
-
-  const headMesh = new THREE.Mesh(
-    registry.track(new THREE.SphereGeometry(0.27, 20, 16)),
-    skinMat,
-  );
-  headMesh.scale.set(0.95, 1.07, 0.96);
-  headGroup.add(headMesh);
-
-  // Back-tilted hair dome strictly BEHIND forehead (NEVER covers +Z face!)
-  const hairDome = new THREE.Mesh(
-    registry.track(new THREE.SphereGeometry(0.285, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.46)),
-    hairMat,
-  );
-  hairDome.position.set(0, 0.04, -0.09);
-  hairDome.rotation.x = -0.64;
-  headGroup.add(hairDome);
-
-  // White Port Safety Hard Hat perched cleanly above forehead + cyan stripe + top crest
-  const hatGroup = new THREE.Group();
-  hatGroup.position.set(0, 0.11, -0.02);
-  hatGroup.rotation.x = -0.18;
-  headGroup.add(hatGroup);
-
-  const hatShell = new THREE.Mesh(
-    registry.track(new THREE.SphereGeometry(0.30, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.48)),
-    hardHatMat,
-  );
-  hatGroup.add(hatShell);
-
-  const hatRidge = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.11, 0.08, 0.42)),
-    hardHatMat,
-  );
-  hatRidge.position.set(0, 0.27, 0.02);
-  hatGroup.add(hatRidge);
-
-  const hatStripe = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.302, 0.305, 0.042, 18, 1, true)),
-    hatStripeMat,
-  );
-  hatStripe.position.set(0, 0.055, 0);
-  hatGroup.add(hatStripe);
-
-  // Forward sun peak brim clearly ABOVE brow line so eyes & forehead stay 100% open
-  const hatBrim = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.31, 0.33, 0.03, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76)),
-    hardHatMat,
-  );
-  hatBrim.position.set(0, 0.03, 0.07);
-  hatBrim.rotation.x = -0.1;
-  hatGroup.add(hatBrim);
-
-  // Distinct 3D Eyes: White Sclera + Dark Iris + Bright Specular Catchlight
-  const scleraGeom = registry.track(new THREE.SphereGeometry(0.045, 10, 8));
-  const irisGeom = registry.track(new THREE.SphereGeometry(0.026, 10, 8));
-  const catchGeom = registry.track(new THREE.SphereGeometry(0.011, 6, 6));
-  const browGeom = registry.track(new THREE.BoxGeometry(0.095, 0.024, 0.026));
-
-  for (const side of [-1, 1] as const) {
-    const ex = side * 0.092;
-    const sclera = new THREE.Mesh(scleraGeom, scleraMat);
-    sclera.position.set(ex, 0.018, 0.228);
-    headGroup.add(sclera);
-
-    const iris = new THREE.Mesh(irisGeom, irisMat);
-    iris.position.set(ex, 0.018, 0.260);
-    headGroup.add(iris);
-
-    const catchlight = new THREE.Mesh(catchGeom, catchlightMat);
-    catchlight.position.set(ex + 0.012, 0.032, 0.277);
-    headGroup.add(catchlight);
-
-    const brow = new THREE.Mesh(browGeom, hairMat);
-    brow.position.set(ex, 0.088, 0.236);
-    brow.rotation.z = -side * 0.14;
-    headGroup.add(brow);
-  }
-
-  // Sculpted 3D Nose
-  const nose = new THREE.Mesh(
-    registry.track(new THREE.CapsuleGeometry(0.024, 0.048, 4, 8)),
-    skinMat,
-  );
-  nose.position.set(0, -0.025, 0.258);
-  nose.rotation.x = -0.22;
-  headGroup.add(nose);
-
-  // Warm Smiling Mouth (upward arc)
-  const smile = new THREE.Mesh(
-    registry.track(new THREE.TorusGeometry(0.056, 0.014, 6, 12, Math.PI)),
-    lipMat,
-  );
-  smile.position.set(0, -0.092, 0.232);
-  smile.rotation.z = Math.PI;
-  headGroup.add(smile);
-
-  // Ears + Comms Radio Headset + Side Boom Mic
-  const earGeom = registry.track(new THREE.SphereGeometry(0.048, 8, 8));
-  const muffGeom = registry.track(new THREE.CylinderGeometry(0.068, 0.068, 0.045, 12));
-  muffGeom.rotateZ(Math.PI / 2);
-  for (const side of [-1, 1] as const) {
-    const ear = new THREE.Mesh(earGeom, skinMat);
-    ear.position.set(side * 0.245, -0.01, 0.0);
-    headGroup.add(ear);
-
-    const muff = new THREE.Mesh(muffGeom, headsetMat);
-    muff.position.set(side * 0.272, -0.005, -0.01);
-    headGroup.add(muff);
-  }
-  const headsetLed = new THREE.Mesh(
-    registry.track(new THREE.TorusGeometry(0.045, 0.008, 6, 12)),
-    hatStripeMat,
-  );
-  headsetLed.rotation.y = Math.PI / 2;
-  headsetLed.position.set(-0.296, -0.005, -0.01);
-  headGroup.add(headsetLed);
-
-  const boomMic = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.009, 0.009, 0.24, 6)),
-    headsetMat,
-  );
-  boomMic.position.set(-0.21, -0.075, 0.11);
-  boomMic.rotation.set(Math.PI / 2 - 0.35, 0, -0.45);
-  headGroup.add(boomMic);
-
-  // Articulated Left & Right Arms + Forearms + Hands
-  const upperArmGeom = registry.track(new THREE.CapsuleGeometry(0.078, 0.28, 6, 8));
-  const forearmGeom = registry.track(new THREE.CapsuleGeometry(0.066, 0.26, 6, 8));
-  const handGeom = registry.track(new THREE.SphereGeometry(0.068, 8, 8));
-
-  const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(0.36, 0.56, 0);
-  torsoGroup.add(leftArmPivot);
-  const leftUpper = new THREE.Mesh(upperArmGeom, uniformNavyMat);
-  leftUpper.position.set(0, -0.18, 0);
-  leftArmPivot.add(leftUpper);
-
-  const leftForearmPivot = new THREE.Group();
-  leftForearmPivot.position.set(0, -0.36, 0);
-  leftArmPivot.add(leftForearmPivot);
-  const leftForearm = new THREE.Mesh(forearmGeom, skinMat);
-  leftForearm.position.set(0, -0.16, 0);
-  leftForearmPivot.add(leftForearm);
-  const leftHand = new THREE.Mesh(handGeom, skinMat);
-  leftHand.position.set(0, -0.33, 0.02);
-  leftForearmPivot.add(leftHand);
-
-  // Illuminated Manifest Tablet held in left hand
-  const tabletGroup = new THREE.Group();
-  tabletGroup.position.set(-0.04, -0.34, 0.12);
-  tabletGroup.rotation.set(-0.55, 0.18, 0.12);
-  leftForearmPivot.add(tabletGroup);
-
-  const tabletFrame = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(0.28, 0.36, 0.03)),
-    tabletBodyMat,
-  );
-  tabletGroup.add(tabletFrame);
-  const tabletScreen = new THREE.Mesh(
-    registry.track(new THREE.PlaneGeometry(0.24, 0.31)),
-    tabletScreenMat,
-  );
-  tabletScreen.position.z = 0.018;
-  tabletGroup.add(tabletScreen);
-
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(-0.36, 0.56, 0);
-  torsoGroup.add(rightArmPivot);
-  const rightUpper = new THREE.Mesh(upperArmGeom, uniformNavyMat);
-  rightUpper.position.set(0, -0.18, 0);
-  rightArmPivot.add(rightUpper);
-
-  const rightForearmPivot = new THREE.Group();
-  rightForearmPivot.position.set(0, -0.36, 0);
-  rightArmPivot.add(rightForearmPivot);
-  const rightForearm = new THREE.Mesh(forearmGeom, skinMat);
-  rightForearm.position.set(0, -0.16, 0);
-  rightForearmPivot.add(rightForearm);
-  const rightHand = new THREE.Mesh(handGeom, skinMat);
-  rightHand.position.set(0, -0.33, 0.02);
-  rightForearmPivot.add(rightHand);
-
-  // Placeholder reference filled when balcony roof beacon is attached
-  const roofBeaconMesh = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.16, 0.18, 0.24, 10)),
-    beaconMat,
-  );
-
-  return {
-    root,
-    torsoGroup,
-    headGroup,
-    leftArmPivot,
-    leftForearmPivot,
-    rightArmPivot,
-    rightForearmPivot,
-    tabletScreenMat,
-    consoleGlowMat,
-    beaconMat,
-    roofBeaconMesh,
-  };
-}
-
-/**
- * Builds the Elevated Glass Port Operations Control Balcony perched cleanly at the
- * forward head of Berth CM-04 (x = -7.2, z = -15.6, balcony floor y = 8.4m),
- * angled 3/4 toward the harbor bow & hero overview camera with transparent panoramic glazing,
- * glowing 3-screen maritime dispatch console, and the expressive 3D Port Operations Commander!
- */
-function buildElevatedControlBalcony(
+function buildOpticalOcrCustomsPortal(
+  unitBoxGeom: THREE.BoxGeometry,
+  hazardTex: THREE.Texture,
   registry: DisposableRegistry,
-): {
-  balconyGroup: THREE.Group;
-  commander: LivingCommanderRig;
-  berthLaserMat: THREE.MeshBasicMaterial;
-} {
-  const balconyGroup = new THREE.Group();
-  balconyGroup.name = 'CAI_MEP_ELEVATED_CONTROL_BALCONY';
-  balconyGroup.position.set(-7.2, QUAY_DECK_Y, -15.6);
+): LivingOcrPortalRig {
+  const root = new THREE.Group();
+  root.name = 'CAI_MEP_OPTICAL_OCR_CUSTOMS_PORTAL';
+  root.position.set(OCR_PORTAL_X, QUAY_DECK_Y, OCR_PORTAL_Z);
 
   const whiteArchMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#F1F5F9',
       roughness: 0.34,
-      metalness: 0.22,
+      metalness: 0.24,
     }),
   );
   const darkSteelMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#1E293B',
-      roughness: 0.4,
+      roughness: 0.38,
       metalness: 0.72,
     }),
   );
@@ -603,255 +205,277 @@ function buildElevatedControlBalcony(
     new THREE.MeshStandardMaterial({
       color: '#0F2942',
       roughness: 0.42,
-      metalness: 0.38,
+      metalness: 0.36,
     }),
   );
-  const glassMat = registry.track(
+  const hazardMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: '#BAE6FD',
-      emissive: '#0284C7',
-      emissiveIntensity: 0.14,
-      transparent: true,
-      opacity: 0.20,
-      roughness: 0.08,
+      map: hazardTex,
+      roughness: 0.46,
       metalness: 0.2,
-      depthWrite: false,
-      side: THREE.DoubleSide,
     }),
   );
-  const consoleTex = createDispatchConsoleTexture(registry);
-  const screenMat = registry.track(
+  const signboardTex = createOcrSignboardTexture(registry);
+  const signboardMat = registry.track(
     new THREE.MeshStandardMaterial({
-      map: consoleTex,
-      emissiveMap: consoleTex,
+      map: signboardTex,
+      emissiveMap: signboardTex,
       emissive: '#38BDF8',
-      emissiveIntensity: 0.95,
+      emissiveIntensity: 0.92,
+      roughness: 0.22,
+    }),
+  );
+  const weighbridgeLedMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: '#22D3EE',
+      emissive: '#06B6D4',
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+    }),
+  );
+  const gateSignalMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: '#22D3EE',
+      emissive: '#22D3EE',
+      emissiveIntensity: 1.25,
+      roughness: 0.18,
+    }),
+  );
+  const beaconMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: '#F59E0B',
+      emissive: '#F59E0B',
+      emissiveIntensity: 1.15,
       roughness: 0.2,
     }),
   );
 
-  // 1. Sleek Architectural Twin-Pier Pedestal Shaft (y = 0..6.2m above quay -> deck at world y = 8.4m)
-  const deckLocalY = 6.2;
-  const plinth = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.8, 0.55, 3.6)),
-    darkSteelMat,
-  );
-  plinth.position.set(-0.3, 0.275, 0);
-  balconyGroup.add(plinth);
+  // Portal geometry clearances: inner span x = -2.52..+2.52 (5.04m wide), inner ceiling y = 6.55m!
+  // Autonomous straddle carriers (width 2.92m, height 5.35m) glide smoothly right underneath!
+  const colX = 2.92;
+  const deckH = 6.65;
+  const whiteStruts: StrutEntry[] = [];
+  const steelStruts: StrutEntry[] = [];
+  const hazardStruts: StrutEntry[] = [];
 
-  const shaft = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.1, deckLocalY - 0.5, 2.7)),
-    whiteArchMat,
-  );
-  shaft.position.set(-0.3, 0.5 + (deckLocalY - 0.5) * 0.5, 0);
-  shaft.castShadow = true;
-  shaft.receiveShadow = true;
-  balconyGroup.add(shaft);
-
-  // Navy architectural accent band wrapping shaft
-  const shaftBand = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.22, 0.75, 2.82)),
-    navyTrimMat,
-  );
-  shaftBand.position.set(-0.3, 3.4, 0);
-  balconyGroup.add(shaftBand);
-
-  // Diagonal waterside cantilever steel support knee-struts
-  const strutGeom = registry.track(new THREE.BoxGeometry(0.24, 2.9, 0.24));
-  for (const sz of [-1.45, 1.45]) {
-    const strut = new THREE.Mesh(strutGeom, darkSteelMat);
-    strut.position.set(1.25, deckLocalY - 0.95, sz);
-    strut.rotation.z = -0.58;
-    balconyGroup.add(strut);
+  for (const side of [-1, 1] as const) {
+    const cx = side * colX;
+    // Lower hazard collision bumper jacket (0.15m..1.65m)
+    hazardStruts.push({
+      p1: [cx, 0.12, 0],
+      p2: [cx, 1.65, 0],
+      thicknessX: 0.92,
+      thicknessZ: 1.78,
+    });
+    // Main white architectural portal tower column
+    whiteStruts.push({
+      p1: [cx, 1.65, 0],
+      p2: [cx, deckH + 1.32, 0],
+      thicknessX: 0.78,
+      thicknessZ: 1.56,
+    });
+    // Steel reinforcement ribs & interior optical camera housings
+    steelStruts.push(
+      { p1: [cx, 0.02, 0], p2: [cx, 0.2, 0], thicknessX: 1.12, thicknessZ: 2.04 },
+      { p1: [cx - side * 0.44, 1.85, 0], p2: [cx - side * 0.44, 5.45, 0], thicknessX: 0.18, thicknessZ: 0.84 },
+      // Angled structural knee gussets bracing overhead bridge
+      { p1: [cx - side * 0.28, 5.35, -0.58], p2: [cx - side * 1.15, deckH + 0.08, -0.58], thicknessX: 0.18, thicknessZ: 0.18 },
+      { p1: [cx - side * 0.28, 5.35, 0.58], p2: [cx - side * 1.15, deckH + 0.08, 0.58], thicknessX: 0.18, thicknessZ: 0.18 },
+      // Side optical-OCR flood camera arms projecting slightly inward
+      { p1: [cx - side * 0.42, 3.6, -0.92], p2: [cx - side * 0.62, 3.6, -0.92], thicknessX: 0.34, thicknessZ: 0.26 },
+      { p1: [cx - side * 0.42, 3.6, 0.92], p2: [cx - side * 0.62, 3.6, 0.92], thicknessX: 0.34, thicknessZ: 0.26 },
+    );
   }
 
-  // 2. Rotated Panoramic Observation Balcony Deck (oriented toward harbor bow & hero camera!)
-  // Local +Z faces yaw = 1.92 rad -> (+0.94, 0, -0.34), looking right over MV Meridian Vanguard & into camera!
-  const deckGroup = new THREE.Group();
-  deckGroup.position.set(0.45, deckLocalY, 0.0);
-  deckGroup.rotation.y = 1.92;
-  balconyGroup.add(deckGroup);
-
-  const commander = buildPortCommander(registry);
-
-  // Balcony structural floor slab (4.8m wide x 4.1m deep)
-  const deckFloor = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.8, 0.34, 4.1)),
-    whiteArchMat,
+  // Overhead Cantilevered Optical-OCR & X-Ray Gantry Bridge (span 7.35m, y = 6.65..7.95m)
+  whiteStruts.push(
+    { p1: [-3.68, deckH + 0.64, 0], p2: [3.68, deckH + 0.64, 0], thicknessX: 1.32, thicknessZ: 2.38 },
   );
-  deckFloor.position.set(0, -0.17, 0);
-  deckFloor.castShadow = true;
-  deckFloor.receiveShadow = true;
-  deckGroup.add(deckFloor);
-
-  // Glowing cyan perimeter LED accent trim strip along outer balcony fascia
-  const fasciaStrip = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.88, 0.10, 4.18)),
-    commander.consoleGlowMat,
+  steelStruts.push(
+    // Dark steel top cornice & under-soffit optical sensor rail
+    { p1: [-3.78, deckH + 1.32, 0], p2: [3.78, deckH + 1.32, 0], thicknessX: 0.18, thicknessZ: 2.54 },
+    { p1: [-3.55, deckH - 0.06, 0], p2: [3.55, deckH - 0.06, 0], thicknessX: 0.18, thicknessZ: 2.1 },
+    // Roof telemetry mast & dual LiDAR scanner pedestals
+    { p1: [-1.5, deckH + 1.38, 0], p2: [-1.5, deckH + 2.08, 0], thicknessX: 0.24, thicknessZ: 0.24 },
+    { p1: [1.5, deckH + 1.38, 0], p2: [1.5, deckH + 2.08, 0], thicknessX: 0.24, thicknessZ: 0.24 },
+    { p1: [0, deckH + 1.38, 0], p2: [0, deckH + 2.65, 0], thicknessX: 0.14, thicknessZ: 0.14 },
   );
-  fasciaStrip.position.set(0, -0.02, 0);
-  deckGroup.add(fasciaStrip);
 
-  // Dark slate interior floor deck
-  const interiorPad = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.45, 0.04, 3.75)),
+  root.add(buildInstancedStruts(whiteStruts, unitBoxGeom, whiteArchMat, true));
+  root.add(buildInstancedStruts(steelStruts, unitBoxGeom, darkSteelMat, false));
+  root.add(buildInstancedStruts(hazardStruts, unitBoxGeom, hazardMat, false));
+
+  // Dual-sided illuminated VNCMT OCR-04 Digital Matrix Signboards (facing -Z hero camera & +Z berth!)
+  // Plus crisp waterside +X glowing OCR telemetry banner so 3/4 harbor cameras read vivid cyan OCR signage!
+  const signGeom = registry.track(new THREE.PlaneGeometry(5.1, 1.08));
+  const signBackMesh = new THREE.Mesh(signGeom, signboardMat);
+  signBackMesh.position.set(0, deckH + 0.66, -1.22);
+  signBackMesh.rotation.y = Math.PI;
+  root.add(signBackMesh);
+
+  const signFrontMesh = new THREE.Mesh(signGeom, signboardMat);
+  signFrontMesh.position.set(0, deckH + 0.66, 1.22);
+  root.add(signFrontMesh);
+
+  const sideSignMesh = new THREE.Mesh(
+    registry.track(new THREE.PlaneGeometry(2.15, 1.02)),
+    signboardMat,
+  );
+  sideSignMesh.position.set(3.71, deckH + 0.66, 0);
+  sideSignMesh.rotation.y = Math.PI / 2;
+  root.add(sideSignMesh);
+
+  // Dual Overhead Gate Status LED Bars + Waterside LED Fascia Strip (Cyan scanning -> Emerald VGM Verified!)
+  const signalBarGeom = registry.track(new THREE.BoxGeometry(5.3, 0.18, 0.16));
+  for (const sz of [-1.24, 1.24]) {
+    const bar = new THREE.Mesh(signalBarGeom, gateSignalMat);
+    bar.position.set(0, deckH + 0.04, sz);
+    root.add(bar);
+  }
+  const sideSignalBar = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(0.16, 0.18, 2.42)),
+    gateSignalMat,
+  );
+  sideSignalBar.position.set(3.71, deckH + 0.04, 0);
+  root.add(sideSignalBar);
+
+  // Roof optical LiDAR turret pods (rotating) + twin amber warning strobes
+  const radarPodMeshes: THREE.Mesh[] = [];
+  const podGeom = registry.track(new THREE.CylinderGeometry(0.26, 0.30, 0.34, 10));
+  for (const px of [-1.5, 1.5]) {
+    const pod = new THREE.Mesh(podGeom, navyTrimMat);
+    pod.position.set(px, deckH + 2.24, 0);
+    root.add(pod);
+    radarPodMeshes.push(pod);
+
+    const strobe = new THREE.Mesh(
+      registry.track(new THREE.CylinderGeometry(0.13, 0.15, 0.22, 8)),
+      beaconMat,
+    );
+    strobe.position.set(px * 1.95, deckH + 1.54, 0);
+    root.add(strobe);
+  }
+
+  // Embedded Weighbridge Load-Cell Deck Plate flush on quay concrete + glowing cyan sensor rails
+  const weighPlate = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(4.2, 0.05, 6.6)),
     navyTrimMat,
   );
-  interiorPad.position.set(0, 0.02, 0);
-  deckGroup.add(interiorPad);
+  weighPlate.position.set(0, 0.03, 0);
+  weighPlate.receiveShadow = true;
+  root.add(weighPlate);
 
-  // Crisp Dark-Steel Corner Mullion Pillars (strictly at the 4 corners — ZERO center post blocking face!)
-  const pillarGeom = registry.track(new THREE.BoxGeometry(0.16, 3.55, 0.16));
-  const corners: readonly [number, number][] = [
-    [-2.25, -1.9],
-    [2.25, -1.9],
-    [-2.25, 1.9],
-    [2.25, 1.9],
+  const ledRailEntries: StrutEntry[] = [
+    { p1: [-2.18, 0.06, -3.2], p2: [-2.18, 0.06, 3.2], thicknessX: 0.14, thicknessZ: 0.08 },
+    { p1: [2.18, 0.06, -3.2], p2: [2.18, 0.06, 3.2], thicknessX: 0.14, thicknessZ: 0.08 },
+    { p1: [-2.18, 0.06, -3.2], p2: [2.18, 0.06, -3.2], thicknessX: 0.12, thicknessZ: 0.08 },
+    { p1: [-2.18, 0.06, 3.2], p2: [2.18, 0.06, 3.2], thicknessX: 0.12, thicknessZ: 0.08 },
   ];
-  for (const [cx, cz] of corners) {
-    const pillar = new THREE.Mesh(pillarGeom, darkSteelMat);
-    pillar.position.set(cx, 1.78, cz);
-    deckGroup.add(pillar);
-  }
+  root.add(buildInstancedStruts(ledRailEntries, unitBoxGeom, weighbridgeLedMat, false));
 
-  // Low transparent glass safety balustrade along front & sides (height 1.1m — chest/face 100% clear!)
-  const frontGlass = new THREE.Mesh(
-    registry.track(new THREE.PlaneGeometry(4.36, 1.08)),
-    glassMat,
+  // Flashing Vivid Electric-Cyan Optical-OCR Laser Scan Curtains (NormalBlending keeps rich cyan crisp in daylight!)
+  const laserCurtainMat = registry.track(
+    new THREE.MeshBasicMaterial({
+      color: '#00E5FF',
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
   );
-  frontGlass.position.set(0, 0.56, 1.92);
-  deckGroup.add(frontGlass);
-
-  const sideGlassGeom = registry.track(new THREE.PlaneGeometry(3.66, 3.38));
+  const curtainGeom = registry.track(new THREE.PlaneGeometry(5.05, 6.25));
+  for (const cz of [-0.62, 0.62]) {
+    const curtain = new THREE.Mesh(curtainGeom, laserCurtainMat);
+    curtain.position.set(0, 3.25, cz);
+    root.add(curtain);
+  }
+  // Angled side-wall laser scan sheets + 8 crisp vertical optical laser beam rays (batched in 1 InstancedMesh!)
+  const sideFanGeom = registry.track(new THREE.PlaneGeometry(2.6, 5.5));
   for (const side of [-1, 1] as const) {
-    const sg = new THREE.Mesh(sideGlassGeom, glassMat);
-    sg.position.set(side * 2.26, 1.72, 0);
-    sg.rotation.y = Math.PI / 2;
-    deckGroup.add(sg);
+    const fan = new THREE.Mesh(sideFanGeom, laserCurtainMat);
+    fan.position.set(side * 1.48, 3.15, 0);
+    fan.rotation.y = side * (Math.PI * 0.34);
+    root.add(fan);
   }
 
-  // Solid architectural rear backdrop wall (warm bright slate-navy so Commander silhouette pops vividly!)
-  const rearWall = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.48, 3.5, 0.24)),
-    navyTrimMat,
+  const laserRayMat = registry.track(
+    new THREE.MeshBasicMaterial({
+      color: '#67E8F9',
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    }),
   );
-  rearWall.position.set(0, 1.75, -1.92);
-  deckGroup.add(rearWall);
-
-  // Illuminated wide telemetry wall display mounted on the rear bulkhead behind the commander
-  const wallBoard = new THREE.Mesh(
-    registry.track(new THREE.PlaneGeometry(3.75, 1.45)),
-    screenMat,
-  );
-  wallBoard.position.set(0, 2.22, -1.78);
-  deckGroup.add(wallBoard);
-
-  // Upper horizontal safety handrail atop front balustrade
-  const handrail = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.52, 0.07, 0.09)),
-    darkSteelMat,
-  );
-  handrail.position.set(0, 1.12, 1.92);
-  deckGroup.add(handrail);
-
-  // Cantilevered Aerodynamic Roof Canopy (y = 3.6m above balcony floor -> world y = 12.0m)
-  const roofSlab = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(5.3, 0.28, 4.7)),
-    whiteArchMat,
-  );
-  roofSlab.position.set(0, 3.62, 0.15);
-  roofSlab.castShadow = true;
-  deckGroup.add(roofSlab);
-
-  const roofAccent = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(4.9, 0.09, 0.14)),
-    commander.consoleGlowMat,
-  );
-  roofAccent.position.set(0, 3.55, 2.48);
-  deckGroup.add(roofAccent);
-
-  // Roof communications mast + amber operations strobe beacon
-  const vhfMast = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.05, 0.08, 2.2, 8)),
-    darkSteelMat,
-  );
-  vhfMast.position.set(-1.5, 4.85, -0.8);
-  deckGroup.add(vhfMast);
-
-  commander.roofBeaconMesh.position.set(1.5, 3.88, 0.8);
-  deckGroup.add(commander.roofBeaconMesh);
-
-  // 3. Illuminated Port Dispatch Console (waist-high curved desk right in front of Commander!)
-  const consoleGroup = new THREE.Group();
-  consoleGroup.position.set(0, 0.04, 0.82);
-  deckGroup.add(consoleGroup);
-
-  const deskBase = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.75, 0.82, 0.72)),
-    darkSteelMat,
-  );
-  deskBase.position.set(0, 0.41, 0);
-  consoleGroup.add(deskBase);
-
-  const deskGlowEdge = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.8, 0.07, 0.76)),
-    commander.consoleGlowMat,
-  );
-  deskGlowEdge.position.set(0, 0.82, 0);
-  consoleGroup.add(deskGlowEdge);
-
-  // Angled left & right wing telemetry monitors (angled neatly to the sides so Commander's chest & face are 100% open!)
-  const monFrameGeom = registry.track(new THREE.BoxGeometry(0.76, 0.48, 0.05));
-  const monFaceGeom = registry.track(new THREE.PlaneGeometry(0.70, 0.42));
-  for (const side of [-1, 1] as const) {
-    const mon = new THREE.Group();
-    mon.position.set(side * 0.98, 1.06, -0.04);
-    mon.rotation.set(-0.28, -side * 0.35, 0);
-    const frame = new THREE.Mesh(monFrameGeom, darkSteelMat);
-    const face = new THREE.Mesh(monFaceGeom, screenMat);
-    face.position.z = -0.03;
-    face.rotation.y = Math.PI;
-    // Also show crisp telemetry glow outward on back side for exterior readability
-    const outFace = new THREE.Mesh(monFaceGeom, screenMat);
-    outFace.position.z = 0.03;
-    mon.add(frame, face, outFace);
-    consoleGroup.add(mon);
+  const laserRays: StrutEntry[] = [];
+  for (const rx of [-2.1, -1.26, -0.42, 0.42, 1.26, 2.1]) {
+    laserRays.push({
+      p1: [rx, 0.08, -0.64],
+      p2: [rx, 6.45, -0.64],
+      thicknessX: 0.055,
+      thicknessZ: 0.055,
+    });
   }
-
-  // Center holographic console pad tilted flat on desk surface
-  const centerPad = new THREE.Mesh(
-    registry.track(new THREE.PlaneGeometry(0.92, 0.46)),
-    screenMat,
+  // Converging diagonal optical side-camera laser emitter lines
+  laserRays.push(
+    { p1: [-2.42, 3.6, -0.88], p2: [0, 1.85, -0.64], thicknessX: 0.05, thicknessZ: 0.05 },
+    { p1: [2.42, 3.6, -0.88], p2: [0, 1.85, -0.64], thicknessX: 0.05, thicknessZ: 0.05 },
   );
-  centerPad.position.set(0, 0.865, 0);
-  centerPad.rotation.x = -Math.PI / 2 + 0.18;
-  consoleGroup.add(centerPad);
+  root.add(buildInstancedStruts(laserRays, unitBoxGeom, laserRayMat, false));
 
-  // 4. Mount Expressive 3D Human Commander (scaled 1.15x architectural diorama hero scale -> ~2.65m tall!)
-  commander.root.position.set(0, 0.04, -0.14);
-  commander.root.scale.set(1.16, 1.16, 1.16);
-  deckGroup.add(commander.root);
+  // Animated Bright Horizontal Optical-OCR Laser Sweep Bar scanning up & down across containers!
+  const sweepBarMat = registry.track(
+    new THREE.MeshBasicMaterial({
+      color: '#A5F3FC',
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    }),
+  );
+  const sweepBarMesh = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(5.04, 0.16, 0.22)),
+    sweepBarMat,
+  );
+  sweepBarMesh.position.set(0, 2.8, -0.62);
+  root.add(sweepBarMesh);
 
-  // 5. Berth Alignment Laser Guide Beams projecting from balcony toward ship port bow
+  // Low-Profile Dockside Berth-Alignment Laser Rangefinder Beams at Quay Coping Edge
   const berthLaserMat = registry.track(
     new THREE.MeshBasicMaterial({
-      color: '#22D3EE',
+      color: '#38BDF8',
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.45,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
-  const laserGeom = registry.track(new THREE.CylinderGeometry(0.045, 0.08, 6.2, 8, 1, true));
+  const copingLocalX = QUAY_EDGE_X - 0.55 - OCR_PORTAL_X; // sits cleanly at quay coping x = -5.75
+  const laserGeom = registry.track(new THREE.CylinderGeometry(0.038, 0.065, 5.4, 8, 1, true));
   laserGeom.rotateZ(Math.PI / 2);
-  for (const lz of [-0.9, 0.9]) {
+  for (const lz of [2.4, 6.2]) {
+    const pedestal = new THREE.Mesh(
+      registry.track(new THREE.BoxGeometry(0.42, 1.35, 0.42)),
+      darkSteelMat,
+    );
+    pedestal.position.set(copingLocalX, 0.68, lz);
+    root.add(pedestal);
+
     const beam = new THREE.Mesh(laserGeom, berthLaserMat);
-    beam.position.set(3.4, deckLocalY - 1.2, lz);
-    beam.rotation.z = -0.32;
-    balconyGroup.add(beam);
+    beam.position.set(copingLocalX + 2.8, 1.28, lz);
+    root.add(beam);
   }
 
-  return { balconyGroup, commander, berthLaserMat };
+  return {
+    root,
+    laserCurtainMat,
+    sweepBarMesh,
+    sweepBarMat,
+    weighbridgeLedMat,
+    gateSignalMat,
+    signboardMat,
+    beaconMat,
+    berthLaserMat,
+    radarPodMeshes,
+  };
 }
 
 /**
@@ -925,51 +549,112 @@ function buildGlowingHeroTeuContainer(
 }
 
 /**
- * Builds a sleek driverless Electric Autonomous Terminal AGV Prime-Mover
- * with front/rear LiDAR bumpers, glowing cyan autonomous status bars, 8 rotating wheels,
- * amber safety beacon, and a mounted corrugated 40FT container!
+ * Merges 4 vertical steel internal hoist cables into 1 unit-height BufferGeometry
+ * for zero-draw-call-bloat internal spreader lifting inside Autonomous Straddle Carriers!
  */
-function buildAutonomousAgv(
+function buildStraddleQuadCableGeometry(registry: DisposableRegistry): THREE.BufferGeometry {
+  const offsets: readonly [number, number][] = [
+    [-0.78, -1.78],
+    [0.78, -1.78],
+    [-0.78, 1.78],
+    [0.78, 1.78],
+  ];
+  const base = new THREE.CylinderGeometry(0.028, 0.028, 1.0, 5, 1, true);
+  const srcPos = base.attributes.position;
+  const srcNorm = base.attributes.normal;
+  const srcIdx = base.index!;
+
+  const vertPerRope = srcPos.count;
+  const idxPerRope = srcIdx.count;
+  const positions = new Float32Array(vertPerRope * offsets.length * 3);
+  const normals = new Float32Array(vertPerRope * offsets.length * 3);
+  const indices = new Uint16Array(idxPerRope * offsets.length);
+
+  for (let r = 0; r < offsets.length; r++) {
+    const [ox, oz] = offsets[r];
+    const vOff = r * vertPerRope;
+    for (let i = 0; i < vertPerRope; i++) {
+      positions[(vOff + i) * 3] = srcPos.getX(i) + ox;
+      positions[(vOff + i) * 3 + 1] = srcPos.getY(i);
+      positions[(vOff + i) * 3 + 2] = srcPos.getZ(i) + oz;
+      normals[(vOff + i) * 3] = srcNorm.getX(i);
+      normals[(vOff + i) * 3 + 1] = srcNorm.getY(i);
+      normals[(vOff + i) * 3 + 2] = srcNorm.getZ(i);
+    }
+    const iOff = r * idxPerRope;
+    for (let i = 0; i < idxPerRope; i++) {
+      indices[iOff + i] = srcIdx.getX(i) + vOff;
+    }
+  }
+  base.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  registry.track(merged);
+  return merged;
+}
+
+/**
+ * Builds an Articulated Unmanned Electric Autonomous Straddle-Carrier AGV (5.35m tall,
+ * 2.92m wide, 5.8m long — real Rotterdam/Cai Mep AutoStrad proportions!):
+ * - Zero driver cabin: sleek top electric battery deck + 360-deg autonomous LiDAR dome
+ * - Tall twin-arch white & safety-orange portal frame batched via InstancedMesh
+ * - 8 independent rotating bogie wheels batched into 1 InstancedMesh updated cleanly in rAF
+ * - Articulated internal hydraulic yellow spreader + 4 steel cables lifting a 40FT container!
+ */
+function buildAutonomousStraddleCarrier(
+  unitBoxGeom: THREE.BoxGeometry,
+  quadCableGeom: THREE.BufferGeometry,
+  frameAccentHex: string,
   cargoBodyHex: string,
   cargoAccentHex: string,
   withCargoGlow: boolean,
   registry: DisposableRegistry,
-): LivingAgvRig {
+): LivingStraddleAgvRig {
   const root = new THREE.Group();
 
   const bodyWhiteMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#F1F5F9',
       roughness: 0.34,
-      metalness: 0.28,
+      metalness: 0.24,
+    }),
+  );
+  const frameAccentMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: frameAccentHex,
+      roughness: 0.38,
+      metalness: 0.26,
     }),
   );
   const chassisDarkMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#1E293B',
-      roughness: 0.48,
-      metalness: 0.65,
+      roughness: 0.44,
+      metalness: 0.68,
     }),
   );
-  const orangeTrimMat = registry.track(
+  const spreaderYellowMat = registry.track(
     new THREE.MeshStandardMaterial({
-      color: '#EA580C',
-      roughness: 0.38,
-      metalness: 0.24,
+      color: '#F5B301',
+      roughness: 0.34,
+      metalness: 0.32,
+    }),
+  );
+  const cableMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: '#64748B',
+      roughness: 0.28,
+      metalness: 0.85,
     }),
   );
   const tireMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#0F172A',
-      roughness: 0.85,
+      roughness: 0.84,
       metalness: 0.08,
-    }),
-  );
-  const rimMat = registry.track(
-    new THREE.MeshStandardMaterial({
-      color: '#CBD5E1',
-      roughness: 0.32,
-      metalness: 0.72,
     }),
   );
   const lightbarMat = registry.track(
@@ -989,88 +674,154 @@ function buildAutonomousAgv(
     }),
   );
 
-  // Heavy flatbed steel deck (sits at y = 0.72m above quay)
-  const deck = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.04, 0.26, 6.1)),
-    chassisDarkMat,
-  );
-  deck.position.set(0, 0.74, 0);
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  root.add(deck);
+  // Dimensions carefully matched to quay clearances:
+  // Half-width = 1.32m (outer wheel-beam edge = 1.46m), height = 4.95m (LiDAR dome at 5.35m)
+  const legX = 1.32;
+  const topY = 4.45;
+  const whiteStruts: StrutEntry[] = [];
+  const accentStruts: StrutEntry[] = [];
+  const darkStruts: StrutEntry[] = [];
+  const cyanStruts: StrutEntry[] = [];
 
-  // Sculpted white autonomous battery skirts along port & starboard flanks
-  const skirtGeom = registry.track(new THREE.BoxGeometry(2.12, 0.44, 3.2));
-  const skirt = new THREE.Mesh(skirtGeom, bodyWhiteMat);
-  skirt.position.set(0, 0.52, 0);
-  root.add(skirt);
+  for (const sx of [-legX, legX]) {
+    // Lower dark-steel bogie wheel-beam runner (y = 0.56..0.98, z = -2.85..+2.85)
+    darkStruts.push({
+      p1: [sx, 0.78, -2.85],
+      p2: [sx, 0.78, 2.85],
+      thicknessX: 0.28,
+      thicknessZ: 0.42,
+    });
+    // Safety-accent collision bumper end-caps at fore & aft ends of wheel beams
+    accentStruts.push(
+      { p1: [sx, 0.46, -2.92], p2: [sx, 0.96, -2.92], thicknessX: 0.34, thicknessZ: 0.22 },
+      { p1: [sx, 0.46, 2.92], p2: [sx, 0.96, 2.92], thicknessX: 0.34, thicknessZ: 0.22 },
+    );
+    // Cyan autonomous proximity bumper LED strips
+    cyanStruts.push(
+      { p1: [sx, 0.72, -3.05], p2: [sx, 0.84, -3.05], thicknessX: 0.26, thicknessZ: 0.08 },
+      { p1: [sx, 0.72, 3.05], p2: [sx, 0.84, 3.05], thicknessX: 0.26, thicknessZ: 0.08 },
+    );
 
-  // Front & rear sculpted autonomous sensor noses (low-profile driverless AGV styling!)
-  const noseGeom = registry.track(new THREE.BoxGeometry(2.08, 0.56, 0.88));
-  const bumperGeom = registry.track(new THREE.BoxGeometry(2.14, 0.16, 0.94));
-  const ledGeom = registry.track(new THREE.BoxGeometry(1.72, 0.12, 0.10));
-  for (const dir of [-1, 1] as const) {
-    const nose = new THREE.Mesh(noseGeom, bodyWhiteMat);
-    nose.position.set(0, 0.66, dir * 2.75);
-    root.add(nose);
-
-    const bumper = new THREE.Mesh(bumperGeom, orangeTrimMat);
-    bumper.position.set(0, 0.40, dir * 2.78);
-    root.add(bumper);
-
-    const led = new THREE.Mesh(ledGeom, lightbarMat);
-    led.position.set(0, 0.78, dir * 3.20);
-    root.add(led);
-  }
-
-  // Front autonomous navigation LiDAR dome & amber status strobe on low bow turret
-  const lidarTurret = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.18, 0.22, 0.24, 10)),
-    chassisDarkMat,
-  );
-  lidarTurret.position.set(0, 1.06, 2.72);
-  root.add(lidarTurret);
-
-  const strobe = new THREE.Mesh(
-    registry.track(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8)),
-    beaconMat,
-  );
-  strobe.position.set(0, 1.24, 2.72);
-  root.add(strobe);
-
-  // 4 axles / 8 rotating wheels
-  const wheelGeom = registry.track(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 12));
-  wheelGeom.rotateZ(Math.PI / 2);
-  const hubGeom = registry.track(new THREE.CylinderGeometry(0.20, 0.20, 0.30, 8));
-  hubGeom.rotateZ(Math.PI / 2);
-  const wheels: THREE.Group[] = [];
-  for (const wz of [-2.05, -0.85, 0.85, 2.05]) {
-    const axle = new THREE.Group();
-    axle.position.set(0, 0.42, wz);
-    for (const wx of [-0.98, 0.98]) {
-      const tire = new THREE.Mesh(wheelGeom, tireMat);
-      tire.position.x = wx;
-      const hub = new THREE.Mesh(hubGeom, rimMat);
-      hub.position.x = wx;
-      axle.add(tire, hub);
+    // 4 Tall Sculpted Portal Legs (front pair at z = -2.15, rear pair at z = +2.15)
+    for (const lz of [-2.15, 2.15]) {
+      whiteStruts.push({
+        p1: [sx, 0.96, lz],
+        p2: [sx * 0.94, topY, lz * 0.92],
+        thicknessX: 0.24,
+        thicknessZ: 0.3,
+      });
     }
-    root.add(axle);
-    wheels.push(axle);
+    // Side upper longitudinal girder + diagonal shear-bracing between fore & aft legs
+    accentStruts.push({
+      p1: [sx * 0.94, topY - 0.16, -2.55],
+      p2: [sx * 0.94, topY - 0.16, 2.55],
+      thicknessX: 0.28,
+      thicknessZ: 0.34,
+    });
+    whiteStruts.push(
+      { p1: [sx * 0.98, 2.55, -2.08], p2: [sx * 0.94, topY - 0.15, -0.4], thicknessX: 0.14, thicknessZ: 0.16 },
+      { p1: [sx * 0.98, 2.55, 2.08], p2: [sx * 0.94, topY - 0.15, 0.4], thicknessX: 0.14, thicknessZ: 0.16 },
+    );
   }
 
-  // Deck-mounted 40FT ISO container (toggled cleanly for AGV-01 hoist handoff!)
+  // Unmanned Aerodynamic Top Electric Battery & Winch Machinery Bridge (y = 4.45..4.98m)
+  whiteStruts.push(
+    { p1: [-1.36, topY + 0.24, 0], p2: [1.36, topY + 0.24, 0], thicknessX: 0.48, thicknessZ: 5.25 },
+  );
+  accentStruts.push(
+    { p1: [-1.4, topY + 0.52, -1.98], p2: [1.4, topY + 0.52, -1.98], thicknessX: 0.2, thicknessZ: 0.95 },
+    { p1: [-1.4, topY + 0.52, 1.98], p2: [1.4, topY + 0.52, 1.98], thicknessX: 0.2, thicknessZ: 0.95 },
+  );
+  darkStruts.push(
+    // Top central battery pack louver housing + LiDAR turret pedestal
+    { p1: [0, topY + 0.48, -1.2], p2: [0, topY + 0.48, 1.2], thicknessX: 1.55, thicknessZ: 0.26 },
+    { p1: [0, topY + 0.62, 0], p2: [0, topY + 0.88, 0], thicknessX: 0.44, thicknessZ: 0.44 },
+  );
+  // Crisp glowing cyan autonomous driving status bars across front & rear top brow
+  cyanStruts.push(
+    { p1: [-1.15, topY + 0.24, -2.68], p2: [1.15, topY + 0.24, -2.68], thicknessX: 0.14, thicknessZ: 0.08 },
+    { p1: [-1.15, topY + 0.24, 2.68], p2: [1.15, topY + 0.24, 2.68], thicknessX: 0.14, thicknessZ: 0.08 },
+  );
+
+  root.add(buildInstancedStruts(whiteStruts, unitBoxGeom, bodyWhiteMat, true));
+  root.add(buildInstancedStruts(accentStruts, unitBoxGeom, frameAccentMat, false));
+  root.add(buildInstancedStruts(darkStruts, unitBoxGeom, chassisDarkMat, false));
+  root.add(buildInstancedStruts(cyanStruts, unitBoxGeom, lightbarMat, false));
+
+  // Roof 360-deg LiDAR crown sensor ring + twin pulsing amber safety beacons
+  const lidarRing = new THREE.Mesh(
+    registry.track(new THREE.CylinderGeometry(0.28, 0.30, 0.14, 12)),
+    lightbarMat,
+  );
+  lidarRing.position.set(0, topY + 0.92, 0);
+  root.add(lidarRing);
+
+  const beaconGeom = registry.track(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 8));
+  const beaconInst = new THREE.InstancedMesh(beaconGeom, beaconMat, 2);
+  SCRATCH_QUAT.identity();
+  SCRATCH_SCALE.set(1, 1, 1);
+  for (let i = 0; i < 2; i++) {
+    SCRATCH_POS.set(i === 0 ? -1.1 : 1.1, topY + 0.72, i === 0 ? -2.1 : 2.1);
+    SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+    beaconInst.setMatrixAt(i, SCRATCH_MAT4);
+  }
+  beaconInst.instanceMatrix.needsUpdate = true;
+  root.add(beaconInst);
+
+  // 8 Independent Rotating Bogie Wheels batched into 1 single InstancedMesh!
+  const wheelGeom = registry.track(new THREE.CylinderGeometry(0.46, 0.46, 0.28, 12));
+  wheelGeom.rotateZ(Math.PI / 2);
+  const wheelOffsets: [number, number, number][] = [];
+  for (const sx of [-legX, legX]) {
+    for (const wz of [-2.18, -0.78, 0.78, 2.18]) {
+      wheelOffsets.push([sx, 0.46, wz]);
+    }
+  }
+  const wheelsInst = new THREE.InstancedMesh(wheelGeom, tireMat, wheelOffsets.length);
+  SCRATCH_QUAT.identity();
+  SCRATCH_SCALE.set(1, 1, 1);
+  for (let i = 0; i < wheelOffsets.length; i++) {
+    const [wx, wy, wz] = wheelOffsets[i];
+    SCRATCH_POS.set(wx, wy, wz);
+    SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+    wheelsInst.setMatrixAt(i, SCRATCH_MAT4);
+  }
+  wheelsInst.instanceMatrix.needsUpdate = true;
+  root.add(wheelsInst);
+
+  // 4 Vertical Internal Hoist Cables connecting top winch deck (y = 4.35m) to articulated spreader
+  const hoistCablesMesh = new THREE.Mesh(quadCableGeom, cableMat);
+  hoistCablesMesh.position.set(0, 3.6, 0);
+  root.add(hoistCablesMesh);
+
+  // Articulated Internal Yellow Telescopic Container Spreader + Mounted 40FT ISO Container
+  const spreaderGroup = new THREE.Group();
+  spreaderGroup.position.set(0, 2.85, 0);
+  root.add(spreaderGroup);
+
+  const spreaderStruts: StrutEntry[] = [
+    { p1: [-0.88, 0.08, -CONTAINER_LENGTH_M * 0.5], p2: [0.88, 0.08, -CONTAINER_LENGTH_M * 0.5], thicknessX: 0.28, thicknessZ: 0.34 },
+    { p1: [-0.88, 0.08, CONTAINER_LENGTH_M * 0.5], p2: [0.88, 0.08, CONTAINER_LENGTH_M * 0.5], thicknessX: 0.28, thicknessZ: 0.34 },
+    { p1: [-0.62, 0.1, -CONTAINER_LENGTH_M * 0.5], p2: [-0.62, 0.1, CONTAINER_LENGTH_M * 0.5], thicknessX: 0.22, thicknessZ: 0.22 },
+    { p1: [0.62, 0.1, -CONTAINER_LENGTH_M * 0.5], p2: [0.62, 0.1, CONTAINER_LENGTH_M * 0.5], thicknessX: 0.22, thicknessZ: 0.22 },
+  ];
+  spreaderGroup.add(buildInstancedStruts(spreaderStruts, unitBoxGeom, spreaderYellowMat, false));
+
   const cargoBuilt = buildGlowingHeroTeuContainer(
     registry,
     cargoAccentHex,
     cargoBodyHex,
     withCargoGlow,
   );
-  cargoBuilt.group.position.set(0, 0.88 + CONTAINER_HEIGHT_M * 0.5, -0.12);
-  root.add(cargoBuilt.group);
+  cargoBuilt.group.position.set(0, -(0.14 + CONTAINER_HEIGHT_M * 0.5), 0);
+  spreaderGroup.add(cargoBuilt.group);
 
   return {
     root,
-    wheels,
+    wheelsInst,
+    wheelOffsets,
+    spreaderGroup,
+    hoistCablesMesh,
     cargoContainer: cargoBuilt.group,
     lightbarMat,
     beaconMat,
@@ -1265,8 +1016,9 @@ function buildInventoryQuadDrone(registry: DisposableRegistry): LivingDroneRig {
 }
 
 /**
- * Mounts all Wave 18 Living World & Interactive Actors cleanly into the existing
- * Cái Mép Maritime Port 3D scene with ZERO PointLights and 100% DisposableRegistry tracking.
+ * Mounts all Wave 21B Context-Authentic Automated Smart Port Actors cleanly into the
+ * Cai Mep Maritime Port 3D scene with ZERO human figures, ZERO PointLights, and
+ * 100% DisposableRegistry tracking.
  */
 export function buildLivingPortActors(
   scene: THREE.Scene,
@@ -1274,19 +1026,23 @@ export function buildLivingPortActors(
   registry: DisposableRegistry,
 ): LivingPortActorsRig {
   const root = new THREE.Group();
-  root.name = 'CAI_MEP_LIVING_WORLD_ACTORS';
+  root.name = 'CAI_MEP_AUTOMATED_SMART_PORT_ACTORS';
   scene.add(root);
 
-  // 1. Elevated Glass Port Operations Control Balcony + Expressive 3D Human Commander
-  const { balconyGroup, commander, berthLaserMat } = buildElevatedControlBalcony(registry);
-  root.add(balconyGroup);
+  const unitBoxGeom = registry.track(new THREE.BoxGeometry(1, 1, 1));
+  const hazardTex = createHazardStripeTexture(registry);
+  const straddleQuadCableGeom = buildStraddleQuadCableGeometry(registry);
+
+  // 1. Automated Optical-OCR Customs & Weighbridge Portal straddling Primary Container Lane
+  const ocrPortal = buildOpticalOcrCustomsPortal(unitBoxGeom, hazardTex, registry);
+  root.add(ocrPortal.root);
 
   // 2. Hero Glowing 40FT TEU Container attached to STS-01 crane spreader anchor
   const heroTeu = buildGlowingHeroTeuContainer(registry, '#22D3EE', '#0E7490', true);
   heroTeu.group.visible = false;
   world.cranes[0].carriedAnchor.add(heroTeu.group);
 
-  // 3. Illuminated Cyan Autonomous AGV Transponder Guide Lane (14 dashes in 1 InstancedMesh!)
+  // 3. Illuminated Cyan Autonomous AGV Transponder Guide Strips along BOTH Straddle Lanes (1 draw call!)
   const agvLaneGuideMat = registry.track(
     new THREE.MeshStandardMaterial({
       color: '#22D3EE',
@@ -1295,44 +1051,65 @@ export function buildLivingPortActors(
       roughness: 0.25,
     }),
   );
-  const dashGeom = registry.track(new THREE.BoxGeometry(0.24, 0.03, 1.85));
-  const dashCount = 14;
-  const dashInst = new THREE.InstancedMesh(dashGeom, agvLaneGuideMat, dashCount);
+  const dashGeom = registry.track(new THREE.BoxGeometry(0.24, 0.03, 1.9));
+  const dashesPerLane = 15;
+  const dashInst = new THREE.InstancedMesh(dashGeom, agvLaneGuideMat, dashesPerLane * 2);
   SCRATCH_QUAT.identity();
   SCRATCH_SCALE.set(1, 1, 1);
-  for (let i = 0; i < dashCount; i++) {
-    SCRATCH_POS.set(AGV_LANE_PRIMARY_X, QUAY_DECK_Y + 0.03, -22 + i * 3.4);
-    SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
-    dashInst.setMatrixAt(i, SCRATCH_MAT4);
+  const lanes = [AGV_LANE_PRIMARY_X, AGV_LANE_YARD_X] as const;
+  let dIdx = 0;
+  for (let l = 0; l < lanes.length; l++) {
+    for (let i = 0; i < dashesPerLane; i++) {
+      SCRATCH_POS.set(lanes[l], QUAY_DECK_Y + 0.03, -29.0 + i * 3.5);
+      SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+      dashInst.setMatrixAt(dIdx++, SCRATCH_MAT4);
+    }
   }
   dashInst.instanceMatrix.needsUpdate = true;
   root.add(dashInst);
 
-  // 4. Three Animated Autonomous Terminal AGV Trucks (collision-free dedicated lanes!)
-  const agv0 = buildAutonomousAgv('#0E7490', '#22D3EE', true, registry);
-  const agv1 = buildAutonomousAgv('#F8FAFC', '#0EA5E9', false, registry);
-  const agv2 = buildAutonomousAgv('#C8421B', '#F59E0B', false, registry);
-  root.add(agv0.root, agv1.root, agv2.root);
+  // 4. Two Articulated Unmanned Electric Autonomous Straddle-Carrier AGVs (collision-free lanes!)
+  const straddle0 = buildAutonomousStraddleCarrier(
+    unitBoxGeom,
+    straddleQuadCableGeom,
+    '#EA580C', // High-vis vermilion-orange crane-apron AutoStrad livery
+    '#0E7490', // Glowing Meridian Express Cyan-Teal 40FT TEU
+    '#22D3EE',
+    true,
+    registry,
+  );
+  straddle0.root.name = 'AUTONOMOUS_STRADDLE_CARRIER_01';
 
-  // 5. Autonomous Inventory Quad-Drone with Spinning Rotors & Cyan LiDAR Scan Beam
+  const straddle1 = buildAutonomousStraddleCarrier(
+    unitBoxGeom,
+    straddleQuadCableGeom,
+    '#0284C7', // Electric sky-blue yard AutoStrad livery
+    '#F8FAFC', // High-contrast White 40FT Reefer TEU
+    '#0EA5E9',
+    false,
+    registry,
+  );
+  straddle1.root.name = 'AUTONOMOUS_STRADDLE_CARRIER_02';
+  root.add(straddle0.root, straddle1.root);
+
+  // 5. Compact Autonomous Inventory Quad-Drone assisting OCR & RTG yard audit
   const drone = buildInventoryQuadDrone(registry);
+  drone.root.scale.set(0.82, 0.82, 0.82);
   root.add(drone.root);
 
   return {
     root,
-    balconyGroup,
-    commander,
-    berthLaserMat,
+    ocrPortal,
     heroHoistContainer: heroTeu.group,
     heroHoistGlowMat: heroTeu.glowMat,
-    agvs: [agv0, agv1, agv2],
+    straddles: [straddle0, straddle1],
     agvLaneGuideMat,
     drone,
   };
 }
 
 /**
- * Zero-allocation per-frame Living World actor transform updater driven directly by
+ * Zero-allocation per-frame Automated Smart Port actor transform updater driven directly by
  * `PortLivingChoreographyFrame` inside StudioStageRuntime's rAF loop.
  */
 export function updateLivingPortActors(
@@ -1341,21 +1118,25 @@ export function updateLivingPortActors(
   frame: PortLivingChoreographyFrame,
   crane0ManualBusy: boolean,
   dtSec: number,
+  stormBlend = 0,
 ): void {
-  // 1. Port Operations Commander Expressive Animations & Control Balcony Telemetry
-  const cmd = frame.commander;
-  rig.commander.torsoGroup.position.y = 1.04 + cmd.torsoBreathY;
-  rig.commander.torsoGroup.rotation.x = cmd.torsoLeanX;
-  rig.commander.headGroup.rotation.y = cmd.headYawRad;
-  rig.commander.headGroup.rotation.x = cmd.headPitchRad;
-  rig.commander.leftArmPivot.rotation.set(cmd.leftShoulderX, 0, cmd.leftShoulderZ);
-  rig.commander.leftForearmPivot.rotation.x = cmd.leftElbowX;
-  rig.commander.rightArmPivot.rotation.set(cmd.rightShoulderX, 0, cmd.rightShoulderZ);
-  rig.commander.rightForearmPivot.rotation.x = cmd.rightElbowX;
-  rig.commander.tabletScreenMat.emissiveIntensity = cmd.tabletHighlight;
-  rig.commander.consoleGlowMat.emissiveIntensity = cmd.consolePulse;
-  rig.commander.roofBeaconMesh.rotation.y += dtSec * 3.8;
-  rig.berthLaserMat.opacity = frame.vesselBerth.berthLaserOpacity;
+  // 1. Automated Optical-OCR Customs & Weighbridge Portal Laser Scan Curtains + Berth Rangefinders
+  const ocr = frame.ocrPortal;
+  rig.ocrPortal.laserCurtainMat.opacity = ocr.laserCurtainOpacity;
+  rig.ocrPortal.sweepBarMesh.position.y = ocr.sweepBarHeightY;
+  rig.ocrPortal.sweepBarMat.opacity = Math.min(1, 0.35 + ocr.laserCurtainOpacity * 1.1);
+  rig.ocrPortal.weighbridgeLedMat.emissiveIntensity = ocr.weighbridgeLedIntensity;
+  rig.ocrPortal.signboardMat.emissiveIntensity = ocr.signboardPulse;
+  rig.ocrPortal.beaconMat.emissiveIntensity = 0.75 + ocr.laserCurtainOpacity * 0.85;
+  rig.ocrPortal.berthLaserMat.opacity = frame.vesselBerth.berthLaserOpacity;
+
+  SCRATCH_COLOR.lerpColors(GATE_SCAN_COLOR, GATE_CLEAR_COLOR, ocr.gateClearProgress);
+  rig.ocrPortal.gateSignalMat.color.copy(SCRATCH_COLOR);
+  rig.ocrPortal.gateSignalMat.emissive.copy(SCRATCH_COLOR);
+  rig.ocrPortal.gateSignalMat.emissiveIntensity = 0.95 + ocr.gateClearProgress * 0.55;
+  for (let i = 0; i < rig.ocrPortal.radarPodMeshes.length; i++) {
+    rig.ocrPortal.radarPodMeshes[i].rotation.y += dtSec * (i === 0 ? 3.2 : -3.2);
+  }
 
   // 2. Live STS-01 Berth-to-Yard Crane Hoist Choreography (yields cleanly to manual user clicks!)
   const crane0Rig = world.cranes[0];
@@ -1390,22 +1171,70 @@ export function updateLivingPortActors(
     rig.heroHoistContainer.visible = false;
   }
 
-  // 3. Autonomous Terminal AGV Fleet & Illuminated Quay Guide Strip
+  // 3. Autonomous Straddle-Carrier AGV Fleet (2 Articulated Unmanned Carriers + 16 Spinning Bogie Wheels!)
   rig.agvLaneGuideMat.emissiveIntensity = frame.agvLaneGlow;
-  for (let i = 0; i < 3; i++) {
-    const agvPose = frame.agvs[i];
-    const agvRig = rig.agvs[i];
-    agvRig.root.position.set(agvPose.x, QUAY_DECK_Y, agvPose.z);
-    agvRig.root.rotation.y = agvPose.headingSign === 1 ? 0 : Math.PI;
-    agvRig.cargoContainer.visible = agvPose.carryingContainer;
-    agvRig.lightbarMat.emissiveIntensity = 0.8 + agvPose.beaconIntensity * 0.6;
-    agvRig.beaconMat.emissiveIntensity = 0.55 + agvPose.beaconIntensity * 0.75;
-    for (let w = 0; w < agvRig.wheels.length; w++) {
-      agvRig.wheels[w].rotation.x = agvPose.wheelRollRad;
+  SCRATCH_SCALE.set(1, 1, 1);
+  for (let i = 0; i < 2; i++) {
+    const sPose = frame.straddles[i];
+    const sRig = rig.straddles[i];
+    sRig.root.position.set(sPose.x, QUAY_DECK_Y, sPose.z);
+    sRig.root.rotation.y = sPose.headingSign === 1 ? 0 : Math.PI;
+    sRig.cargoContainer.visible = sPose.carryingContainer;
+    sRig.lightbarMat.emissiveIntensity = 0.85 + sPose.beaconIntensity * 0.65;
+    sRig.beaconMat.emissiveIntensity = 0.6 + sPose.beaconIntensity * 0.8;
+
+    // Articulated internal hydraulic spreader lift + 4 hoist cable stretch (zero alloc!)
+    const spreaderY = 1.98 + sPose.spreaderLift01 * 0.96;
+    sRig.spreaderGroup.position.y = spreaderY;
+    const hoistCableLen = Math.max(0.35, 4.38 - spreaderY);
+    sRig.hoistCablesMesh.scale.y = hoistCableLen;
+    sRig.hoistCablesMesh.position.y = 4.38 - hoistCableLen * 0.5;
+
+    // Update all 8 rotating bogie wheel instances in 1 InstancedMesh!
+    SCRATCH_EULER.set(sPose.wheelRollRad, 0, 0);
+    SCRATCH_QUAT.setFromEuler(SCRATCH_EULER);
+    for (let w = 0; w < sRig.wheelOffsets.length; w++) {
+      const [wx, wy, wz] = sRig.wheelOffsets[w];
+      SCRATCH_POS.set(wx, wy, wz);
+      SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+      sRig.wheelsInst.setMatrixAt(w, SCRATCH_MAT4);
     }
+    sRig.wheelsInst.instanceMatrix.needsUpdate = true;
   }
 
-  // 4. Autonomous Inventory Quad-Drone & Volumetric Cyan LiDAR Scan Beam
+  // 4. Articulated Harbor Azimuth-Stern-Drive (ASD) Tugboat (`world.tugboats[0]`)
+  const tugPose = frame.asdTug;
+  const tugRig = world.tugboats[0];
+  const heaveAmp = 0.08 + stormBlend * 0.22;
+  tugRig.group.position.set(
+    tugPose.x,
+    Math.sin(tugPose.radarSpinRad * 0.55) * heaveAmp,
+    tugPose.z,
+  );
+  tugRig.group.rotation.set(
+    tugPose.pitchRad,
+    tugPose.yawRad,
+    tugPose.rollRad * (1 + stormBlend * 1.4),
+    'YXZ',
+  );
+  tugRig.radarBar.rotation.y = tugPose.radarSpinRad;
+  tugRig.azimuthPods.rotation.y = tugPose.azimuthSteerRad;
+  tugRig.bowFoamMesh.visible = tugPose.bowFoamOpacity > 0.04;
+  tugRig.bowFoamMesh.scale.set(
+    0.8 + tugPose.bowFoamScale * 0.55,
+    1,
+    0.65 + tugPose.bowFoamScale * 0.65,
+  );
+  tugRig.bowFoamMat.opacity = tugPose.bowFoamOpacity;
+  tugRig.sternWakeMesh.scale.set(
+    0.85 + tugPose.sternWakeScale * 0.25,
+    1,
+    0.75 + tugPose.sternWakeScale * 0.4,
+  );
+  tugRig.sternWakeMat.opacity = Math.min(0.92, 0.52 + tugPose.thrustPower * 0.28);
+  tugRig.beaconMat.emissiveIntensity = 0.9 + tugPose.thrustPower * 0.55;
+
+  // 5. Compact Autonomous Inventory Quad-Drone & Tasteful Cyan LiDAR Scan Sweep
   const d = frame.drone;
   rig.drone.root.position.set(d.x, d.y, d.z);
   rig.drone.root.rotation.set(d.pitchRad, d.yawRad, d.rollRad, 'YXZ');
@@ -1416,9 +1245,9 @@ export function updateLivingPortActors(
 
   const beamH = Math.max(2.5, d.lidarBeamHeight);
   rig.drone.lidarBeamMesh.scale.set(1, beamH, 1);
-  rig.drone.lidarBeamMat.opacity = 0.14 + d.lidarIntensity * 0.24;
+  rig.drone.lidarBeamMat.opacity = 0.06 + d.lidarIntensity * 0.16;
   rig.drone.lidarScanRing.position.y = -0.44 - beamH;
-  rig.drone.lidarScanRingMat.opacity = 0.28 + d.lidarIntensity * 0.55;
+  rig.drone.lidarScanRingMat.opacity = 0.16 + d.lidarIntensity * 0.45;
   rig.drone.lidarSweepBar.position.set(0, -0.40 - beamH, d.lidarSweepOffset);
-  rig.drone.lidarSweepBarMat.opacity = 0.35 + d.lidarIntensity * 0.6;
+  rig.drone.lidarSweepBarMat.opacity = 0.2 + d.lidarIntensity * 0.52;
 }

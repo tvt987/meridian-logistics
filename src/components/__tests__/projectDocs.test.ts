@@ -45,11 +45,11 @@ describe('Meridian Logistics Wave 18 Engineering Dossier (4 Standalone Docs)', (
     expect(overview.content).toContain('AGV');
     expect(overview.content).toContain('Drone');
 
-    // 02 User Guide — Vessel Berth, Crane Hoist, AGV Dispatch, Drone Audit, 3D Packer, SOLAS VGM & FTA Tax
-    expect(guide.content).toContain('Vessel Berth');
-    expect(guide.content).toContain('Crane Hoist');
-    expect(guide.content).toContain('AGV Dispatch');
-    expect(guide.content).toContain('Drone Audit');
+    // 02 User Guide — Tug & Berth, STS Crane Hoist, Straddle AGVs, OCR Customs, 3D Packer, SOLAS VGM & FTA Tax
+    expect(guide.content).toContain('Tug & Berth');
+    expect(guide.content).toContain('STS Crane Hoist');
+    expect(guide.content).toContain('Straddle AGVs');
+    expect(guide.content).toContain('OCR Customs');
     expect(guide.content).toContain('3D Packer');
     expect(guide.content).toContain('SOLAS');
     expect(guide.content).toContain('FTA');

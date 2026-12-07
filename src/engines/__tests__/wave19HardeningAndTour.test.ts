@@ -184,13 +184,13 @@ describe('Wave 19A+C Bundle/Preload Hygiene, Guided Tour Kinematics & Harbor Aud
     }
   });
 
-  it('2. glides Guided Cinematic Camera Tour smoothly across all 4 Cai Mep landmarks in exact order', () => {
+  it('2. glides Guided Cinematic Camera Tour smoothly across all 4 automated Cai Mep landmarks in exact order', () => {
     expect(GUIDED_TOUR_STOPS).toHaveLength(4);
     expect(GUIDED_TOUR_STOPS.map((s) => s.id)).toEqual([
-      'sts-cranes',
-      'panamax-vessel',
-      'port-director',
-      'automated-yard',
+      'sts-cranes-agv',
+      'tugboat-berth',
+      'optical-customs',
+      'smart-terminal',
     ]);
 
     for (const stop of GUIDED_TOUR_STOPS) {
@@ -238,11 +238,11 @@ describe('Wave 19A+C Bundle/Preload Hygiene, Guided Tour Kinematics & Harbor Aud
     }
 
     expect(visited).toEqual([
-      'sts-cranes',
-      'panamax-vessel',
-      'port-director',
-      'automated-yard',
-      'sts-cranes',
+      'sts-cranes-agv',
+      'tugboat-berth',
+      'optical-customs',
+      'smart-terminal',
+      'sts-cranes-agv',
     ]);
     expect(state.completedLoops).toBe(1);
     // Smooth interpolation ensures zero camera teleport jumps per 50ms frame

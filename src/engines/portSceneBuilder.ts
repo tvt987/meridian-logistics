@@ -58,6 +58,13 @@ export interface BuiltLatticeCraneRig {
 
 export interface TugboatActor {
   readonly group: THREE.Group;
+  readonly radarBar: THREE.Mesh;
+  readonly azimuthPods: THREE.Group;
+  readonly bowFoamMesh: THREE.Mesh;
+  readonly bowFoamMat: THREE.MeshBasicMaterial;
+  readonly sternWakeMesh: THREE.Mesh;
+  readonly sternWakeMat: THREE.MeshBasicMaterial;
+  readonly beaconMat: THREE.MeshStandardMaterial;
   readonly baseRadiusX: number;
   readonly baseRadiusZ: number;
   readonly centerX: number;
@@ -659,8 +666,10 @@ function buildLatticeStsCrane(
 }
 
 /**
- * Builds a sculpted Harbour Escort Tugboat (flared hull, white sheer belt, dark panoramic
- * wheelhouse, twin angled exhaust stacks, radar mast, rubber fenders, and crisp white stern wake!).
+ * Builds a sculpted Articulated Harbour Azimuth-Stern-Drive (ASD) Escort Tugboat
+ * (flared high-freeboard hull, vermilion gunwale stripe, heavy bow pushing fender + tire fenders,
+ * dark panoramic wheelhouse, twin FiFi water monitors, rotating X-band radar bar, twin angled exhaust
+ * stacks, articulated twin stern ASD thruster pods, animated white bow push-foam & stern wake!).
  */
 function buildHarbourTugboat(
   hullMat: THREE.Material,
@@ -669,10 +678,20 @@ function buildHarbourTugboat(
   deckMat: THREE.Material,
   glassMat: THREE.Material,
   rubberMat: THREE.Material,
-  wakeMat: THREE.Material,
+  wakeFoamTex: THREE.Texture,
   registry: DisposableRegistry,
-): THREE.Group {
+): {
+  group: THREE.Group;
+  radarBar: THREE.Mesh;
+  azimuthPods: THREE.Group;
+  bowFoamMesh: THREE.Mesh;
+  bowFoamMat: THREE.MeshBasicMaterial;
+  sternWakeMesh: THREE.Mesh;
+  sternWakeMat: THREE.MeshBasicMaterial;
+  beaconMat: THREE.MeshStandardMaterial;
+} {
   const g = new THREE.Group();
+  const unitBox = registry.track(new THREE.BoxGeometry(1, 1, 1));
 
   // Sculpted tug hull (high-freeboard ocean escort tug silhouette)
   const shape = new THREE.Shape();
@@ -698,7 +717,7 @@ function buildHarbourTugboat(
   const hull = new THREE.Mesh(hullGeom, hullMat);
   g.add(hull);
 
-  // Dark steel non-skid working deck inset & red safety gunwale trim stripe
+  // Dark steel non-skid working deck inset & aft towing winch drum
   const tugDeck = new THREE.Mesh(
     registry.track(new THREE.BoxGeometry(3.2, 0.14, 6.1)),
     deckMat,
@@ -708,7 +727,7 @@ function buildHarbourTugboat(
 
   // Heavy cylindrical rubber bow pushing fender + 6 side rubber tire fenders!
   const fender = new THREE.Mesh(
-    registry.track(new THREE.TorusGeometry(1.12, 0.26, 8, 16, Math.PI)),
+    registry.track(new THREE.TorusGeometry(1.18, 0.28, 8, 16, Math.PI)),
     rubberMat,
   );
   fender.rotation.x = Math.PI / 2;
@@ -733,49 +752,146 @@ function buildHarbourTugboat(
   sideTires.instanceMatrix.needsUpdate = true;
   g.add(sideTires);
 
-  // Two-tier tug wheelhouse, deckhouse & white radar mast batched into 1 InstancedMesh!
+  // Two-tier tug wheelhouse, deckhouse, bow bulwark shield & white radar mast batched into 1 InstancedMesh!
   const tugWhiteParts = buildInstancedStruts(
     [
-      { p1: [0, 1.13, -0.35], p2: [0, 2.31, -0.35], thicknessX: 2.45, thicknessZ: 2.85 },
-      { p1: [0, 2.26, -0.52], p2: [0, 3.22, -0.52], thicknessX: 2.05, thicknessZ: 1.92 },
-      { p1: [0, 3.12, -0.52], p2: [0, 5.12, -0.52], thicknessX: 0.14, thicknessZ: 0.14 },
+      { p1: [0, 1.13, -0.35], p2: [0, 2.34, -0.35], thicknessX: 2.52, thicknessZ: 2.9 },
+      { p1: [0, 2.28, -0.52], p2: [0, 3.28, -0.52], thicknessX: 2.1, thicknessZ: 1.98 },
+      { p1: [0, 3.16, -0.52], p2: [0, 5.25, -0.52], thicknessX: 0.14, thicknessZ: 0.14 },
+      { p1: [-0.85, 3.24, -0.78], p2: [0.85, 3.24, -0.78], thicknessX: 0.16, thicknessZ: 0.16 },
     ],
-    registry.track(new THREE.BoxGeometry(1, 1, 1)),
+    unitBox,
     whiteMat,
     false,
   );
   g.add(tugWhiteParts);
 
+  // Vermilion gunwale trim rails + twin firefighting (FiFi) water-monitor nozzles on bridge roof!
+  const tugVermilionTrim = buildInstancedStruts(
+    [
+      { p1: [-1.82, 1.16, -1.8], p2: [-1.82, 1.16, 2.6], thicknessX: 0.14, thicknessZ: 0.16 },
+      { p1: [1.82, 1.16, -1.8], p2: [1.82, 1.16, 2.6], thicknessX: 0.14, thicknessZ: 0.16 },
+      { p1: [-0.68, 3.28, -1.25], p2: [-0.68, 3.68, -1.78], thicknessX: 0.14, thicknessZ: 0.14 },
+      { p1: [0.68, 3.28, -1.25], p2: [0.68, 3.68, -1.78], thicknessX: 0.14, thicknessZ: 0.14 },
+    ],
+    unitBox,
+    vermilionMat,
+    false,
+  );
+  g.add(tugVermilionTrim);
+
+  // Rotating Vermilion X-Band Harbour Radar Scanner Bar atop wheelhouse mast
+  const radarBar = new THREE.Mesh(
+    registry.track(new THREE.BoxGeometry(1.55, 0.12, 0.16)),
+    vermilionMat,
+  );
+  radarBar.position.set(0, 4.78, -0.52);
+  g.add(radarBar);
+
+  // Pulsing amber towing / escort masthead strobe beacon
+  const beaconMat = registry.track(
+    new THREE.MeshStandardMaterial({
+      color: '#F59E0B',
+      emissive: '#F59E0B',
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+    }),
+  );
+  const beaconMesh = new THREE.Mesh(
+    registry.track(new THREE.CylinderGeometry(0.11, 0.12, 0.2, 8)),
+    beaconMat,
+  );
+  beaconMesh.position.set(0, 5.36, -0.52);
+  g.add(beaconMesh);
+
   // Recessed panoramic dark tinted wheelhouse wrap glazing
   const bridgeGlass = new THREE.Mesh(
-    registry.track(new THREE.BoxGeometry(2.12, 0.42, 1.98)),
+    registry.track(new THREE.BoxGeometry(2.18, 0.44, 2.04)),
     glassMat,
   );
-  bridgeGlass.position.set(0, 2.82, -0.52);
+  bridgeGlass.position.set(0, 2.86, -0.52);
   g.add(bridgeGlass);
 
   // Twin raked vermilion exhaust funnels batched into 1 InstancedMesh!
-  const stackGeom = registry.track(new THREE.CylinderGeometry(0.19, 0.24, 1.65, 10));
+  const stackGeom = registry.track(new THREE.CylinderGeometry(0.19, 0.24, 1.7, 10));
   const stackInst = new THREE.InstancedMesh(stackGeom, vermilionMat, 2);
   const stEuler = new THREE.Euler(0.14, 0, 0);
   SCRATCH_QUAT.setFromEuler(stEuler);
   SCRATCH_SCALE.set(1, 1, 1);
   for (let i = 0; i < 2; i++) {
-    SCRATCH_POS.set(i === 0 ? -0.6 : 0.6, 2.66, 1.18);
+    SCRATCH_POS.set(i === 0 ? -0.64 : 0.64, 2.7, 1.18);
     SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
     stackInst.setMatrixAt(i, SCRATCH_MAT4);
   }
   stackInst.instanceMatrix.needsUpdate = true;
   g.add(stackInst);
 
-  // Soft feathered translucent white stern propeller wake (blends organically into Gerstner sea!)
-  const wakePlane = registry.track(new THREE.PlaneGeometry(7.8, 14.0));
-  wakePlane.rotateX(-Math.PI / 2);
-  const wakeMesh = new THREE.Mesh(wakePlane, wakeMat);
-  wakeMesh.position.set(0, 0.08, 9.8);
-  g.add(wakeMesh);
+  // Articulated Twin 360-deg Azimuth-Stern-Drive (ASD) Thruster Pods at Stern
+  const azimuthPods = new THREE.Group();
+  azimuthPods.position.set(0, 0.22, 3.65);
+  const nozzleGeom = registry.track(new THREE.CylinderGeometry(0.32, 0.36, 0.62, 10, 1, true));
+  nozzleGeom.rotateX(Math.PI / 2);
+  const nozzleInst = new THREE.InstancedMesh(nozzleGeom, deckMat, 2);
+  SCRATCH_QUAT.identity();
+  SCRATCH_SCALE.set(1, 1, 1);
+  for (let i = 0; i < 2; i++) {
+    SCRATCH_POS.set(i === 0 ? -0.78 : 0.78, 0, 0);
+    SCRATCH_MAT4.compose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
+    nozzleInst.setMatrixAt(i, SCRATCH_MAT4);
+  }
+  nozzleInst.instanceMatrix.needsUpdate = true;
+  azimuthPods.add(nozzleInst);
+  g.add(azimuthPods);
 
-  return g;
+  // Animated Frothy White Bow Push-Foam Crest + Inner High-Contrast Foam Collar (surges when pushing Panamax hull!)
+  const bowFoamMat = registry.track(
+    new THREE.MeshBasicMaterial({
+      map: wakeFoamTex,
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+  );
+  const bowFoamPlane = registry.track(new THREE.PlaneGeometry(6.8, 5.4));
+  bowFoamPlane.rotateX(-Math.PI / 2);
+  const bowFoamMesh = new THREE.Mesh(bowFoamPlane, bowFoamMat);
+  bowFoamMesh.position.set(0, 0.2, -4.35);
+
+  // Crisp bright white foaming bow-contact crescent collar nested inside bowFoamMesh
+  const foamRingGeom = registry.track(new THREE.RingGeometry(0.95, 2.15, 20, 1, 0, Math.PI));
+  foamRingGeom.rotateX(-Math.PI / 2);
+  const foamRing = new THREE.Mesh(foamRingGeom, bowFoamMat);
+  foamRing.position.set(0, 0.03, 0.1);
+  bowFoamMesh.add(foamRing);
+  g.add(bowFoamMesh);
+
+  // Soft feathered translucent white stern azimuth propeller wake (scaled dynamically by thrust!)
+  const sternWakeMat = registry.track(
+    new THREE.MeshBasicMaterial({
+      map: wakeFoamTex,
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    }),
+  );
+  const wakePlane = registry.track(new THREE.PlaneGeometry(9.0, 15.5));
+  wakePlane.rotateX(-Math.PI / 2);
+  const sternWakeMesh = new THREE.Mesh(wakePlane, sternWakeMat);
+  sternWakeMesh.position.set(0, 0.14, 10.6);
+  g.add(sternWakeMesh);
+
+  return {
+    group: g,
+    radarBar,
+    azimuthPods,
+    bowFoamMesh,
+    bowFoamMat,
+    sternWakeMesh,
+    sternWakeMat,
+    beaconMat,
+  };
 }
 
 /**
@@ -945,14 +1061,6 @@ export function buildCaiMepPortWorld(
       roughness: 0.18,
     }),
   );
-  const wakeRibbonMat = registry.track(
-    new THREE.MeshBasicMaterial({
-      map: wakeFoamTex,
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    }),
-  );
   const nightEmissiveMats: THREE.MeshStandardMaterial[] = [
     cabinGlassMat,
     floodlampEmissiveMat,
@@ -1115,13 +1223,13 @@ export function buildCaiMepPortWorld(
   );
 
   // -------------------------------------------------------------------------
-  // 5b. Autonomous Prime-Mover Container Trucks on the Concrete Quay Apron!
+  // 5b. Rear Yard Prime-Mover Container Trucks (main apron kept 100% open for Straddle AGVs + OCR Portal!)
   // -------------------------------------------------------------------------
   const truckSpecs: ReadonlyArray<{ x: number; z: number; heading: 1 | -1; containerColor: string | null }> = [
-    { x: -8.9, z: -27.5, heading: 1, containerColor: '#1A65A3' },
-    { x: -8.9, z: 23.5, heading: -1, containerColor: '#146C53' },
-    { x: -29.7, z: -22.5, heading: 1, containerColor: '#C97A16' },
+    { x: -29.7, z: -34.0, heading: 1, containerColor: '#1A65A3' },
+    { x: -29.7, z: -20.5, heading: 1, containerColor: '#C97A16' },
     { x: -29.7, z: 16.5, heading: -1, containerColor: '#C8421B' },
+    { x: -29.7, z: 30.0, heading: -1, containerColor: '#146C53' },
   ];
   const truckBoxGeom = registry.track(
     new THREE.BoxGeometry(CONTAINER_WIDTH_M * 0.94, CONTAINER_HEIGHT_M * 0.94, CONTAINER_LENGTH_M * 0.96),
@@ -1950,34 +2058,34 @@ export function buildCaiMepPortWorld(
   scene.add(crane0.root, crane1.root, crane2.root);
 
   // -------------------------------------------------------------------------
-  // 10. Two Sculpted Harbour Escort Tugboats (Tug 01 Escorting Bow Quarter in Hero Frame!)
+  // 10. Two Sculpted Articulated Harbour Azimuth-Stern-Drive (ASD) Tugboats
   // -------------------------------------------------------------------------
-  const tug1Group = buildHarbourTugboat(
+  const tug1Built = buildHarbourTugboat(
     hullFreeboardMat,
     craneVermilionMat,
     bridgeWhiteMat,
     deckSteelMat,
     cabinGlassMat,
     rubberFenderMat,
-    wakeRibbonMat,
+    wakeFoamTex,
     registry,
   );
-  const tug2Group = buildHarbourTugboat(
+  const tug2Built = buildHarbourTugboat(
     darkSteelMat,
     safetyYellowMat,
     bridgeWhiteMat,
     deckSteelMat,
     cabinGlassMat,
     rubberFenderMat,
-    wakeRibbonMat,
+    wakeFoamTex,
     registry,
   );
-  scene.add(tug1Group, tug2Group);
+  scene.add(tug1Built.group, tug2Built.group);
 
   const tugboats: [TugboatActor, TugboatActor] = [
     {
-      // Foreground escort tug gliding clearly across starboard bow harbor channel with crisp white wake!
-      group: tug1Group,
+      // Primary Articulated ASD Harbor Tugboat driven dynamically by portActivityDirector!
+      ...tug1Built,
       centerX: 21.0,
       centerZ: -11.5,
       baseRadiusX: 6.5,
@@ -1987,7 +2095,7 @@ export function buildCaiMepPortWorld(
       wakeStrength: 1.0,
     },
     {
-      group: tug2Group,
+      ...tug2Built,
       centerX: 38.0,
       centerZ: 16.0,
       baseRadiusX: 14.0,

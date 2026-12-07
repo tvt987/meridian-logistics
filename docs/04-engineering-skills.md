@@ -34,9 +34,9 @@
 - **Lập trình Shader GLSL Thuần (`src/graphics/glslShaderLibrary.ts`, `terrainSplatFogShader.ts`):** Tự viết vertex/fragment shader cho mặt nước đại dương Gerstner 4-octave, phản xạ Fresnel, sóng chữ V Kelvin theo tọa độ thời gian thực của tàu lai dắt, bầu trời tán xạ khí quyển, địa hình cửa sông và trường sức nổi Volumetric X-Ray.
 - **Procedural PBR Texture Synthesis (`src/graphics/maritimePbrTextures.ts`):** Dùng toán tử Sobel trên heightmap `Float32Array` để sinh normal map thép sóng container, thép vỏ tàu, bê tông cảng và bản đồ độ nhám/kim loại ngay trong trình duyệt — không cần tệp `.png`/`.hdr` nặng hàng chục MB.
 - **Kinematic Animation & Pure Choreography State Machines (`portActivityDirector.ts`, `livingPortActors.ts`, `maritimePort3dEngine.ts`):**
-  - Thiết kế máy trạng thái thuần khiết (pure functional state machines) cho 2 cẩu bờ giàn STS 8 pha và 4 pha Living World (`Vessel Berth`, `Crane Hoist`, `AGV Dispatch`, `Drone Audit`), kiểm thử 100% bằng unit test không cần DOM hay WebGL context.
+  - Thiết kế máy trạng thái thuần khiết (pure functional state machines) cho 2 cẩu bờ giàn STS 8 pha và 4 pha cảng tự động Living World (`Tug & Berth`, `STS Crane Hoist`, `Straddle AGVs`, `OCR Customs`), kiểm thử 100% bằng unit test không cần DOM hay WebGL context.
   - Hỗ trợ nhường quyền mượt (clean handoff): `STS-01` tự động dừng chu trình demo ngay khi người dùng raycast bấm chọn một ô bay 3D cụ thể.
-- **Instanced Rendering & Resource Lifecycle:** Gom nhóm các container trên boong (`containerInstancedDry`, `Reefer`, `Hazmat`), thanh giằng giàn thép cẩu (`buildInstancedStruts`) và 14 vạch dẫn đường AGV vào `THREE.InstancedMesh` để giảm tối đa số lượng draw calls, kết hợp `DisposableRegistry` triệt tiêu rò rỉ VRAM.
+- **Instanced Rendering & Resource Lifecycle:** Gom nhóm các container trên boong (`containerInstancedDry`, `Reefer`, `Hazmat`), thanh giằng giàn thép cẩu (`buildInstancedStruts`), khung Cổng Hải Quan OCR, 16 bánh xe Straddle-Carrier AGV và 30 vạch dẫn đường AGV vào `THREE.InstancedMesh` để giảm tối đa số lượng draw calls, kết hợp `DisposableRegistry` triệt tiêu rò rỉ VRAM.
 
 ---
 

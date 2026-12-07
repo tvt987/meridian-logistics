@@ -489,7 +489,7 @@ export function MaritimePort3DStage({
     syncVesselContainerInstances(world, containersRef.current);
     syncHydrostaticXrayVisuals(world, stabilityRef.current, xrayModeRef.current);
 
-    // Mount Wave 18 Living World & Interactive Actors (Control Balcony Commander + AGV Fleet + LiDAR Quad-Drone + Live STS Hoist)
+    // Mount Wave 21B Context-Authentic Automated Port Actors (Optical-OCR Portal + 2 Straddle-Carrier AGVs + ASD Tugboat + Live STS Hoist)
     const livingRig = buildLivingPortActors(scene, world, runtime.registry);
     livingRigRef.current = livingRig;
     updateLivingPortActors(
@@ -498,6 +498,7 @@ export function MaritimePort3DStage({
       evaluatePortLivingChoreography(activityStateRef.current),
       false,
       0,
+      seaStateRef.current === 'storm' ? 1 : 0,
     );
 
     // Apply initial 09:30 Crisp Maritime Harbor Daylight atmosphere & IBL
@@ -742,24 +743,39 @@ export function MaritimePort3DStage({
           0.55 + activeAtmo.nightFactor * 1.45 + stormBlend * 0.55;
       }
 
-      // 2. Harbour Escort Tugboats driving live Kelvin V-wakes in WaterFresnelGLSL
-      for (let i = 0; i < 2; i++) {
-        const tug = world.tugboats[i];
-        const escortBoost = i === 0 ? livingFrame.vesselBerth.escortTugBoost : 1.0;
-        const ang = simTimeSec * tug.angularSpeed * (i === 0 ? 1.0 + (escortBoost - 1.0) * 0.35 : 1.0) + tug.phaseOffset;
-        const tx = tug.centerX + Math.cos(ang) * tug.baseRadiusX;
-        const tz = tug.centerZ + Math.sin(ang) * tug.baseRadiusZ;
-        const vx = -Math.sin(ang) * tug.baseRadiusX * tug.angularSpeed;
-        const vz = Math.cos(ang) * tug.baseRadiusZ * tug.angularSpeed;
-        const headingRad = Math.atan2(vz, vx);
-        tug.group.position.set(tx, Math.sin(simTimeSec * 2.1 + i * 2) * (0.08 + stormBlend * 0.22), tz);
-        tug.group.rotation.y = Math.atan2(-vx, -vz);
-        tug.group.rotation.z = Math.sin(simTimeSec * 1.8 + i) * (0.03 + stormBlend * 0.08);
-        TUG_WAKE_BUFFER[i][0] = tx;
-        TUG_WAKE_BUFFER[i][1] = tz;
-        TUG_WAKE_BUFFER[i][2] = headingRad;
-        TUG_WAKE_BUFFER[i][3] = tug.wakeStrength * escortBoost;
-      }
+      // 2. Articulated Harbour ASD Tugboats driving live Kelvin V-wakes in WaterFresnelGLSL
+      // Tug 01 (Primary ASD Berth Tug) is driven directly by livingFrame.asdTug inside updateLivingPortActors!
+      const asdTug = livingFrame.asdTug;
+      TUG_WAKE_BUFFER[0][0] = asdTug.x;
+      TUG_WAKE_BUFFER[0][1] = asdTug.z;
+      TUG_WAKE_BUFFER[0][2] = asdTug.headingRad;
+      TUG_WAKE_BUFFER[0][3] = world.tugboats[0].wakeStrength * asdTug.thrustPower;
+
+      // Tug 02 patrols the outer harbor approach channel
+      const outerTug = world.tugboats[1];
+      const ang1 = simTimeSec * outerTug.angularSpeed + outerTug.phaseOffset;
+      const tx1 = outerTug.centerX + Math.cos(ang1) * outerTug.baseRadiusX;
+      const tz1 = outerTug.centerZ + Math.sin(ang1) * outerTug.baseRadiusZ;
+      const vx1 = -Math.sin(ang1) * outerTug.baseRadiusX * outerTug.angularSpeed;
+      const vz1 = Math.cos(ang1) * outerTug.baseRadiusZ * outerTug.angularSpeed;
+      const heading1 = Math.atan2(vz1, vx1);
+      outerTug.group.position.set(
+        tx1,
+        Math.sin(simTimeSec * 2.1 + 2.0) * (0.08 + stormBlend * 0.22),
+        tz1,
+      );
+      outerTug.group.rotation.set(
+        0,
+        Math.atan2(-vx1, -vz1),
+        Math.sin(simTimeSec * 1.8 + 1.0) * (0.03 + stormBlend * 0.08),
+        'YXZ',
+      );
+      outerTug.radarBar.rotation.y = simTimeSec * 3.8;
+      outerTug.bowFoamMesh.visible = false;
+      TUG_WAKE_BUFFER[1][0] = tx1;
+      TUG_WAKE_BUFFER[1][1] = tz1;
+      TUG_WAKE_BUFFER[1][2] = heading1;
+      TUG_WAKE_BUFFER[1][3] = outerTug.wakeStrength;
 
       // 3. Update All 4 Custom GLSL Shaders (Zero Alloc!)
       updateSkyUniforms(world.skyMat, activeAtmo, simTimeSec);
@@ -805,7 +821,14 @@ export function MaritimePort3DStage({
 
       const crane0ManualBusy =
         cs[0].phase !== 'IDLE' || cs[0].activeJob !== null || cs[0].queue.length > 0;
-      updateLivingPortActors(livingRig, world, livingFrame, crane0ManualBusy, effectiveDt);
+      updateLivingPortActors(
+        livingRig,
+        world,
+        livingFrame,
+        crane0ManualBusy,
+        effectiveDt,
+        stormBlend,
+      );
 
       // STS-03 smooth autonomous quay-to-stern patrol cycle (keeps all 3 lattice cranes visibly alive!)
       const crane2 = world.cranes[2];

@@ -39,7 +39,7 @@
 |     +--> Lazy: MaritimePort3DStage (Persistent WebGL2 Canvas)               |
 |     |      |-- StudioStageRuntime (Dual-Tier GPU / SwiftShader Loop)        |
 |     |      |-- portSceneBuilder.ts (4 GLSL Shaders, 18+ PBR Maps, 3 STS)    |
-|     |      |-- livingPortActors.ts (Commander, 3 AGVs, LiDAR Quad-Drone)    |
+|     |      |-- livingPortActors.ts (OCR Portal, 2 Straddle AGVs, ASD Tug)   |
 |     |      +-- portActivityDirector.ts (4-Phase Pure Choreography FSM)      |
 |     |                                                                       |
 |     +--> Lazy: MaritimeInspectorRail (330px, 5 Tabs: Hydro/Stow/Lane/...)   |
@@ -91,8 +91,8 @@ Cấu hình `rollupOptions.output.manualChunks` tách riêng các nhóm nặng �
 4. **`VolumetricFieldGLSL` (`glslShaderLibrary.ts`):** Lớp trường sức nổi X-Ray Hydrostatics (`xrayRig.buoyancyFieldMat`) nhấp nháy quanh thân tàu khi bật chế độ `X-Ray GM`.
 
 ### B. Procedural PBR & Zero-PointLight Lighting Rig
-- **18+ Procedural PBR Texture Maps (`maritimePbrTextures.ts` & `proceduralPbrFoundry.ts`):** Sinh trực tiếp `normalMap` (bộ lọc Sobel trên mảng `Float32Array` heightmap), `roughnessMap`, `metalnessMap` và albedo CanvasTexture cho thép sóng container, vỏ tàu 14,000-TEU, bê tông cầu bến, vạch kẻ an toàn, tháp lái, và biểu đồ telemetry đài chỉ huy. Không fetch bất kỳ asset ảnh nào từ CDN bên ngoài.
-- **0 PointLights Architecture:** Toàn bộ cảnh sử dụng duy nhất `SkyDiurnalPMREM` (IBL môi trường) + `1 Sun DirectionalLight` (shadow map) + `1 Moon DirectionalLight` (no shadow) + `1 HemisphereLight` + `FogExp2`. Tất cả đèn tàu, đèn AGV, đèn đài chỉ huy và tia LiDAR dùng emissive / additive materials thay vì PointLight để tránh suy giảm FPS trên shader phần mềm.
+- **18+ Procedural PBR Texture Maps (`maritimePbrTextures.ts` & `proceduralPbrFoundry.ts`):** Sinh trực tiếp `normalMap` (bộ lọc Sobel trên mảng `Float32Array` heightmap), `roughnessMap`, `metalnessMap` và albedo CanvasTexture cho thép sóng container, vỏ tàu 14,000-TEU, bê tông cầu bến, vạch kẻ an toàn, tháp lái, và bảng ma trận LED Cổng Hải Quan OCR (`VNCMT OCR-04`). Không fetch bất kỳ asset ảnh nào từ CDN bên ngoài.
+- **0 PointLights Architecture:** Toàn bộ cảnh sử dụng duy nhất `SkyDiurnalPMREM` (IBL môi trường) + `1 Sun DirectionalLight` (shadow map) + `1 Moon DirectionalLight` (no shadow) + `1 HemisphereLight` + `FogExp2`. Tất cả đèn tàu, đèn xe khung nâng AGV, rèm tia laser Cổng OCR và tia LiDAR dùng emissive / additive materials thay vì PointLight để tránh suy giảm FPS trên shader phần mềm.
 
 ### C. Phương Trình Vật Lý & Kiểm Chứng Chéo (`tests/golden_vectors.json`)
 Tất cả phương trình được kiểm chứng sai số khớp giữa **TypeScript (`Vitest`)** và **`.NET 10` (`xUnit`)**:

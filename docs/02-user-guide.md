@@ -22,22 +22,20 @@ Giao diện tuân theo mô hình **Archetype A3 Control Tower** (giữ nguyên S
 
 Ở cạnh dưới sân khấu 3D là thanh **Port Living Operations Bar** (`data-testid="port-living-operations-bar"`). Bạn có thể để chế độ **`Auto-Cycle`** (mặc định BẬT — tự động quay vòng 4 pha mỗi 9.0–9.5 giây) hoặc bấm trực tiếp vào từng nút pha để khóa và quan sát kỹ pha đó:
 
-### Pha 01 — Vessel Berth / Tàu Cập Cảng (`9.0s`)
-- **Hành động 3D:** Tàu 14,000-TEU `MV MERIDIAN VANGUARD` lướt êm từ khoảng cách `+2.1 m` ngoài đệm va vào đúng vị trí neo tại cầu bến `CM-04` (`0.0 m`). Tia laser căn lề cầu bến nhấp nháy, tàu lai dắt hộ tống tăng lực đẩy tạo sóng Kelvin mạnh hơn (`escortTugBoost = 1.45`).
-- **Nhân vật:** Chỉ huy trưởng trên đài quan sát kính giơ tay phải ra tín hiệu `berth-signal` dẫn tàu cập cầu; Drone bay trinh sát phía mũi tàu.
+### Pha 01 — Tug & Berth / Tàu Lai & Cập Cầu (`9.0s`)
+- **Hành động 3D:** Tàu lai dắt chân vịt phương vị **ASD (`ASD-TUG-01`)** áp mũi đệm cao su trực tiếp vào mạn phải mũi tàu 14,000-TEU `MV MERIDIAN VANGUARD`, tạo dải bọt mũi trắng xóa và luồng sóng chữ V Kelvin đẩy êm thân tàu từ `+2.3 m` vào sát cầu bến `CM-04` (`0.0 m`). Cảm biến laser căn lề trên mép cầu bến nhấp nháy xanh.
+- **Tự động hóa cầu bến:** Xe khung nâng tự hành **`STRADDLE-01`** lướt xuyên qua Cổng Hải Quan Quang Học OCR (`z = -17.2 m`) kích hoạt rèm laser quét xanh lam; **`STRADDLE-02`** vận chuyển container lạnh dọc hành lang bãi RTG.
 
-### Pha 02 — Crane Hoist / Cẩu Bốc Container (`9.5s`)
-- **Hành động 3D:** Cẩu giàn `STS-01` vận hành chu trình bốc hàng 6.8 giây (`u0 = 0.36` nên container 40FT phát sáng xanh lam xuất hiện ngay trên không): hạ khung chụp spreader, khóa chốt twist-lock (đèn LED chuyển xanh), nâng container qua lan can tàu và đặt xuống rơ-moóc xe **`AGV-01`** đang chờ ngay bên dưới (`x = -10.8 m`).
-- **Nhân vật:** Chỉ huy trưởng xoay đầu và chỉ tay theo nhịp xe con (`track-hoist`); Drone treo trên cao quét xác thực kiện hàng.
+### Pha 02 — STS Crane Hoist / Cẩu STS & Bốc Hàng (`9.5s`)
+- **Hành động 3D:** Cẩu giàn `STS-01` vận hành chu trình bốc hàng 6.8 giây (`u0 = 0.36` nên container 40FT phát sáng xanh lam xuất hiện ngay trên không): hạ khung chụp spreader, khóa chốt twist-lock (đèn LED chuyển xanh), nâng container qua lan can tàu và hạ trực tiếp vào khung gầm xe khung nâng điện tự hành **`STRADDLE-01`** đang chờ ngay bên dưới (`x = -10.8 m`).
+- **Tương tác đồng bộ:** Khung nâng thủy lực bên trong `STRADDLE-01` tự động nâng container lên độ cao hành trình khi tiếp nhận, trong khi tàu lai dắt ASD chuyển sang quỹ đạo canh gác mũi tàu.
 - **Lưu ý tương tác:** Ngay khi bạn tự bấm vào một ô bay trên boong tàu để gọi cẩu STS thủ công, `STS-01` tự động nhường quyền cho lệnh của bạn để tránh xung đột chuyển động.
 
-### Pha 03 — AGV Dispatch / Xe Tự Hành Chuyển Bãi (`9.0s`)
-- **Hành động 3D:** Sau khi nhận container, **`AGV-01`** tăng tốc `5.4 m/s` cùng **`AGV-02`** (container lạnh trắng, `6.2 m/s`) và **`AGV-03`** (container đỏ cam chiều ngược lại, `5.8 m/s`) chạy thành đoàn trên 3 làn độc lập. Dải đèn dẫn đường cyan sáng rực (`agvLaneGlow` tăng lên `1.25+`), toàn bộ 8 bánh xe quay đồng bộ theo vận tốc.
-- **Nhân vật:** Chỉ huy trưởng cúi nhẹ thao tác trên bàn điều khiển 3 màn hình (`dispatch-console`); Drone bay hộ tống dọc hành lang AGV.
+### Pha 03 — Straddle AGVs / Đội Xe AGV Tự Hành (`9.0s`)
+- **Hành động 3D:** **`STRADDLE-01`** tăng tốc `4.6 m/s` chạy thẳng qua **Cổng Hải Quan Quang Học OCR (`z = -17.2 m`)** làm bừng sáng rèm tia laser quét xanh và dải đèn cân tải trọng, trong khi **`STRADDLE-02`** (`4.8 m/s`, container lạnh trắng) chạy song song trên hành lang chuyển bãi RTG (`x = -17.3 m`). Toàn bộ 16 bánh bogie quay khớp vận tốc và dải đèn dẫn đường cyan trên hai làn phát sáng rực (`agvLaneGlow >= 1.3`).
 
-### Pha 04 — Drone Audit / Drone Kiểm Kê (`9.0s`)
-- **Hành động 3D:** Quad-Drone bay theo quỹ đạo zíc-zắc (serpentine sweep) ngay phía trên 4 khoang container, bật công suất tối đa nón tia LiDAR xanh (`lidarIntensity = 1.0`) và thanh laser quét dọc nóc container để kiểm kê tự động.
-- **Nhân vật:** Chỉ huy trưởng nâng máy tính bảng manifest phát sáng (`tabletHighlight = 1.35`) và thực hiện động tác ký duyệt (`audit-signoff`).
+### Pha 04 — OCR Customs / Hải Quan OCR (`9.0s`)
+- **Hành động 3D:** **`STRADDLE-01`** thực hiện lượt kiểm định chính xác qua bàn cân tải trọng và **Cổng Hải Quan Quang Học OCR (`CAI_MEP_OPTICAL_OCR_CUSTOMS_PORTAL`)**: rèm laser xanh lam quét công suất tối đa, thanh laser ngang quét dọc thành container đối chiếu mã `ISO 6346`, đèn tín hiệu cổng chuyển xanh ngọc `VGM CLEAR`, kết hợp Drone Quad-Rotor quét LiDAR kiểm tra niêm phong nóc container từ trên cao.
 
 ---
 
@@ -45,8 +43,9 @@ Giao diện tuân theo mô hình **Archetype A3 Control Tower** (giữ nguyên S
 
 1. **Xoay góc nhìn (Orbit):** Giữ chuột trái và kéo trên khung 3D để xoay tự do quanh cảng Cái Mép.
 2. **Phóng to / Thu nhỏ (Zoom):** Giữ `Ctrl` (hoặc `Cmd` / `Alt`) + cuộn chuột (ngăn cuộn nhầm giao diện).
-3. **5 Góc Camera Chuyên Dụng (Bottom Control Dock):**
-   - **`Quay Hero`:** Toàn cảnh cầu bến CM-04, đài chỉ huy, 3 cẩu STS, đoàn AGV và tàu 14,000-TEU.
+3. **4 Điểm Dừng Camera Tự Động (`Tour` / `Tham quan`):** Bấm nút `Tour` trên thanh dưới sân khấu để tự động lướt mượt qua 4 điểm mốc: *01 Cẩu STS & Đội Xe AGV -> 02 Tàu Lai Dắt & Cầu Bến -> 03 Cổng Hải Quan Quang Học OCR -> 04 Toàn Cảnh Cảng Thông Minh*.
+4. **5 Góc Camera Chuyên Dụng (Bottom Control Dock):**
+   - **`Quay Hero`:** Toàn cảnh cầu bến CM-04, Cổng Hải Quan OCR, 3 cẩu STS, 2 xe khung nâng Straddle AGV, tàu lai dắt ASD và tàu 14,000-TEU.
    - **`Crane POV`:** Góc nhìn từ cabin cẩu giàn nhìn thẳng xuống boong container.
    - **`Vessel Bow`:** Góc cận cảnh mũi quả lê đỏ, vạch nước Plimsoll và sóng mũi.
    - **`X-Ray GM`:** Tự động bật lớp X-Ray Thủy tĩnh học (hiển thị lớp bao sức nổi Volumetric, trục tâm nghiêng `KM`, trọng tâm `KG`, chiều cao `GM` và cánh tay đòn phục hồi `GZ`).
